@@ -1,6 +1,6 @@
 {
   "name": "CARTA",
-  "version": "v6.0.0-beta.1",
+  "version": "6.0.0",
   "description": "2026 CARTA Desktop",
   "main": "main.js",
   "scripts": {
@@ -19,7 +19,7 @@
   "devDependencies": {
     "@electron/notarize": "^3.1.1",
     "electron-builder-notarize": "1.5.2",
-    "electron": "39.8.5",
+    "electron": "39.8.10",
     "electron-packager": "^17.1.1",
     "electron-builder": "^26.0.12"
   },
@@ -29,6 +29,7 @@
     "electron-window-state": "^5.0.3",
     "electron-window-state-manager": "^0.3.2",
     "express": "^5.2.1",
+    "electron-updater": "^6.8.3",
     "find-free-port-sync": "^1.0.0",
     "minimist": "^1.2.8",
     "node-gyp": "^12.1.0",
