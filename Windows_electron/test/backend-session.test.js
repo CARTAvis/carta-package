@@ -1,0 +1,62 @@
+'use strict';
+
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { BackendSession, validateBackendArgs } = require('../src/modules/backend-session');
+
+test('rejects backend options that could override desktop security and lifecycle', () => {
+  assert.throws(() => validateBackendArgs(['--host=0.0.0.0']), { code: 'BACKEND_OPTION_MANAGED' });
+  assert.throws(() => validateBackendArgs(['--debug_no_auth']), { code: 'BACKEND_OPTION_MANAGED' });
+  assert.throws(() => validateBackendArgs(['/mnt/d/other']), { code: 'BACKEND_POSITIONAL_ARGUMENT_UNSUPPORTED' });
+  assert.doesNotThrow(() => validateBackendArgs(['--verbosity=5', '--read_only_mode']));
+});
+
+test('starts via argv-safe WSL execution, keeps token off argv, and stops the exact process group', async () => {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = () => {};
+  let stdin = '';
+  child.stdin.on('data', (chunk) => { stdin += chunk.toString('utf8'); });
+
+  let spawnArgs;
+  const spawnProcess = (_command, args) => {
+    spawnArgs = args;
+    process.nextTick(() => {
+      child.stdout.write('CARTA_BACKEND_PID=4242\n');
+      child.stdout.write('CARTA is available at http://127.0.0.1:50001/\n');
+    });
+    return child;
+  };
+  const killCalls = [];
+  const logEvents = [];
+  const wsl = {
+    exec: async (...args) => {
+      killCalls.push(args);
+      child.exitCode = 0;
+      child.emit('exit', 0, null);
+    },
+  };
+  const session = new BackendSession({
+    bundlePath: '/mnt/c/app/carta',
+    distro: 'Ubuntu',
+    launcherPath: '/mnt/c/app/launcher.sh',
+    logger: { info: (event) => logEvents.push(event) },
+    spawnProcess,
+    waitUntilReady: async () => {},
+    wsl,
+  });
+
+  const connection = await session.start({ baseDirectory: '/mnt/d/science data' });
+  assert.equal(connection.port, 50001);
+  assert.equal(spawnArgs.includes(connection.authToken), false);
+  assert.equal(stdin, `${connection.authToken}\n`);
+  await session.stop();
+  assert.deepEqual(killCalls[0][1], ['-TERM', '--', '-4242']);
+  assert.equal(logEvents.at(-1), 'backend.stopped');
+});

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CARTA Desktop</title>
+    <link rel="stylesheet" href="loading.css">
+  </head>
+  <body>
+    <main class="card" aria-live="polite">
+      <div class="mark">C</div>
+      <div>
+        <p class="eyebrow">CARTA Desktop</p>
+        <h1 id="title">Starting CARTA</h1>
+        <p id="message">Preparing the WSL environment…</p>
+        <p id="code" class="code" hidden></p>
+        <div id="actions" class="actions" hidden>
+          <button id="retry" type="button">Retry</button>
+          <button id="copy" type="button" class="secondary">Copy diagnostics</button>
+          <button id="help" type="button" class="secondary">WSL setup help</button>
+        </div>
+      </div>
+    </main>
+    <script src="loading.js"></script>
+  </body>
+</html>

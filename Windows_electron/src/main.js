@@ -1,0 +1,420 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  shell,
+} = require('electron');
+const { BackendSession } = require('./modules/backend-session');
+const { parseDesktopArguments } = require('./modules/cli');
+const { appendFiles } = require('./modules/frontend-adapter');
+const { buildFrontendUrl } = require('./modules/frontend-url');
+const { createLogger } = require('./modules/logger');
+const { PathGateway } = require('./modules/path-gateway');
+const { AppError, asAppError } = require('./modules/app-error');
+const { WslGateway } = require('./modules/wsl-gateway');
+
+const records = new Map();
+const runtimeCache = new Map();
+let isQuitting = false;
+let quitCleanupStarted = false;
+let logger;
+
+function selectedDistro(request) {
+  return request.wslDistro || process.env.CARTA_WSL_DISTRO || 'Ubuntu';
+}
+
+function resourcePaths() {
+  if (app.isPackaged) {
+    return {
+      bundle: path.join(process.resourcesPath, 'carta'),
+      launcher: path.join(process.resourcesPath, 'launcher', 'carta-launcher.sh'),
+    };
+  }
+  return {
+    bundle: path.join(app.getAppPath(), 'carta'),
+    launcher: path.join(app.getAppPath(), 'src', 'resources', 'carta-launcher.sh'),
+  };
+}
+
+function sendStatus(record, phase, title, message, code = '') {
+  record.status = { code, message, phase, title };
+  if (!record.window.isDestroyed()) record.window.webContents.send('carta:status', record.status);
+}
+
+function diagnosticText(record) {
+  const error = record.error;
+  return [
+    `CARTA Desktop ${app.getVersion()}`,
+    `Electron ${process.versions.electron}`,
+    `Windows ${os.release()} (${process.arch})`,
+    `WSL distro: ${selectedDistro(record.request)}`,
+    `Phase: ${record.status?.phase || 'unknown'}`,
+    `Error: ${error?.code || 'none'}`,
+    `Message: ${error?.message || 'none'}`,
+    `Desktop log: ${logger.logPath}`,
+  ].join('\n');
+}
+
+async function prepareRuntime(distro) {
+  if (runtimeCache.has(distro)) return runtimeCache.get(distro);
+
+  const preparation = (async () => {
+    const wsl = new WslGateway({ distro });
+    const environment = await wsl.preflight();
+    const gateway = new PathGateway({ wsl });
+    const nativeResources = resourcePaths();
+    const [bundlePath, launcherPath] = await Promise.all([
+      gateway.translate(nativeResources.bundle),
+      gateway.translate(nativeResources.launcher),
+    ]);
+    const backendPath = `${bundlePath}/bin/carta_backend`;
+    if (!(await wsl.pathExists(backendPath))) {
+      throw new AppError('BACKEND_MISSING', 'The CARTA backend payload is incomplete.');
+    }
+    const version = (await wsl.exec('env', [
+      `LD_LIBRARY_PATH=${bundlePath}/lib`,
+      backendPath,
+      '--version',
+    ], { timeoutMs: 30_000 })).stdout;
+    if (version !== app.getVersion()) {
+      throw new AppError(
+        'BACKEND_VERSION_MISMATCH',
+        `CARTA Desktop ${app.getVersion()} requires backend ${app.getVersion()}, but found ${version}.`,
+      );
+    }
+    logger.info('runtime.ready', { distro: environment.distro, version });
+    return { bundlePath, gateway, launcherPath, wsl };
+  })().catch((error) => {
+    runtimeCache.delete(distro);
+    throw error;
+  });
+
+  runtimeCache.set(distro, preparation);
+  return preparation;
+}
+
+function reportRejectedPaths(record, rejected) {
+  if (rejected.length === 0 || record.window.isDestroyed()) return;
+  const visible = rejected.slice(0, 20);
+  const details = [
+    ...visible.map((item) => `${item.input}\n  ${item.message}`),
+    ...(rejected.length > visible.length ? [`…and ${rejected.length - visible.length} more`] : []),
+  ].join('\n\n');
+  void dialog.showMessageBox(record.window, {
+    type: 'warning',
+    title: 'Some files could not be opened',
+    message: `${rejected.length} path${rejected.length === 1 ? '' : 's'} could not be opened.`,
+    detail: details,
+  });
+}
+
+async function launchRecord(record) {
+  const generation = ++record.generation;
+  record.error = undefined;
+  if (record.session) {
+    await record.session.stop();
+    record.session = undefined;
+  }
+
+  try {
+    sendStatus(record, 'preflight', 'Checking WSL', 'Verifying Ubuntu, WSL 2, and the CARTA payload…');
+    const runtime = await prepareRuntime(selectedDistro(record.request));
+    if (generation !== record.generation || record.window.isDestroyed()) return;
+
+    sendStatus(record, 'paths', 'Preparing files', 'Translating Windows paths for CARTA…');
+    const translated = await runtime.gateway.translateMany(record.request.files);
+    if (record.request.files.length > 0 && translated.accepted.length === 0) {
+      const first = translated.rejected[0];
+      throw new AppError(first.code, first.message, { details: { rejected: translated.rejected.length } });
+    }
+    const wslFiles = translated.accepted.map((item) => item.wslPath);
+    const baseDirectory = wslFiles.length > 0
+      ? path.posix.dirname(wslFiles[0])
+      : await runtime.gateway.translate(os.homedir());
+
+    sendStatus(record, 'backend', 'Starting backend', 'Waiting for the CARTA backend to accept connections…');
+    const session = new BackendSession({
+      bundlePath: runtime.bundlePath,
+      distro: selectedDistro(record.request),
+      launcherPath: runtime.launcherPath,
+      logger,
+      wsl: runtime.wsl,
+    });
+    record.session = session;
+    session.on('exit', ({ code, signal }) => {
+      if (
+        record.session !== session ||
+        record.closing ||
+        isQuitting ||
+        record.status?.phase !== 'ready' ||
+        record.window.isDestroyed()
+      ) return;
+      record.error = new AppError('BACKEND_EXITED', 'The CARTA backend stopped unexpectedly.', {
+        details: { code, signal },
+      });
+      logger.error('backend.unexpected-exit', { code, signal });
+      void record.window.loadFile(path.join(__dirname, 'ui', 'loading.html')).then(() => {
+        sendStatus(record, 'error', 'CARTA backend stopped', record.error.message, record.error.code);
+      });
+    });
+    const connection = await session.start({
+      backendArgs: record.request.backendArgs,
+      baseDirectory,
+    });
+    if (generation !== record.generation || record.window.isDestroyed()) {
+      await session.stop();
+      return;
+    }
+
+    sendStatus(record, 'frontend', 'Opening CARTA', 'Loading the desktop interface…');
+    const nativeResources = resourcePaths();
+    const indexPath = path.join(nativeResources.bundle, 'share', 'carta', 'frontend', 'index.html');
+    if (!fs.existsSync(indexPath)) {
+      throw new AppError('FRONTEND_MISSING', 'The CARTA frontend payload is incomplete.');
+    }
+    await record.window.loadURL(buildFrontendUrl({
+      authToken: connection.authToken,
+      files: wslFiles,
+      indexPath,
+      port: connection.port,
+    }));
+    record.status = { phase: 'ready', title: 'CARTA', message: 'Ready', code: '' };
+    reportRejectedPaths(record, translated.rejected);
+    const smokeQuitDelay = Number(process.env.CARTA_SMOKE_AUTO_QUIT_MS);
+    if (
+      process.env.CARTA_SMOKE_MODE === '1' &&
+      Number.isFinite(smokeQuitDelay) &&
+      smokeQuitDelay > 0
+    ) {
+      setTimeout(() => app.quit(), smokeQuitDelay);
+    }
+  } catch (error) {
+    if (generation !== record.generation || record.window.isDestroyed()) return;
+    if (record.session) {
+      await record.session.stop();
+      record.session = undefined;
+    }
+    record.error = asAppError(error);
+    logger.error('window.launch-failed', { code: record.error.code });
+    sendStatus(
+      record,
+      'error',
+      'CARTA could not start',
+      record.error.message,
+      record.error.code,
+    );
+  }
+}
+
+async function openFilesInRecord(record, nativePaths) {
+  if (!record.session || record.status?.phase !== 'ready') {
+    createCartaWindow({ ...record.request, files: nativePaths });
+    return;
+  }
+  const runtime = await prepareRuntime(selectedDistro(record.request));
+  const translated = await runtime.gateway.translateMany(nativePaths);
+  if (translated.accepted.length > 0) {
+    try {
+      const result = await appendFiles(
+        record.window.webContents,
+        translated.accepted.map((item) => item.wslPath),
+      );
+      if (result.failures.length > 0) {
+        void dialog.showMessageBox(record.window, {
+          type: 'warning',
+          title: 'Some files could not be opened',
+          message: `${result.failures.length} file${result.failures.length === 1 ? '' : 's'} were rejected by CARTA.`,
+        });
+      }
+    } catch (error) {
+      const appError = asAppError(error);
+      void dialog.showErrorBox('CARTA could not open the files', appError.message);
+    }
+  }
+  reportRejectedPaths(record, translated.rejected);
+}
+
+function createCartaWindow(request) {
+  const window = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 900,
+    minHeight: 640,
+    show: false,
+    backgroundColor: '#111720',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.js'),
+      sandbox: true,
+    },
+  });
+  const record = {
+    closing: false,
+    error: undefined,
+    generation: 0,
+    request,
+    session: undefined,
+    status: undefined,
+    window,
+  };
+  const webContentsId = window.webContents.id;
+  records.set(webContentsId, record);
+
+  window.webContents.on('did-finish-load', () => {
+    if (record.status) sendStatus(record, record.status.phase, record.status.title, record.status.message, record.status.code);
+  });
+  window.once('ready-to-show', () => window.show());
+  window.on('close', (event) => {
+    if (record.closing || isQuitting) return;
+    event.preventDefault();
+    record.closing = true;
+    void record.session?.stop().finally(() => {
+      if (!window.isDestroyed()) window.destroy();
+    });
+  });
+  window.on('closed', () => records.delete(webContentsId));
+
+  if (request.inspect) window.webContents.openDevTools({ mode: 'detach' });
+  void window.loadFile(path.join(__dirname, 'ui', 'loading.html')).then(() => launchRecord(record));
+  return window;
+}
+
+function installMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: 'File',
+      submenu: [
+        {
+          label: 'New CARTA Window',
+          accelerator: 'Ctrl+N',
+          click: () => createCartaWindow({ backendArgs: [], files: [], inspect: false }),
+        },
+        {
+          label: 'Open FITS Files…',
+          accelerator: 'Ctrl+O',
+          click: async () => {
+            const focused = BrowserWindow.getFocusedWindow();
+            const record = focused ? records.get(focused.webContents.id) : undefined;
+            if (!record) return;
+            const selection = await dialog.showOpenDialog(focused, {
+              properties: ['openFile', 'multiSelections'],
+              filters: [{ name: 'FITS images', extensions: ['fits', 'fit', 'fts'] }],
+            });
+            if (!selection.canceled) {
+              try {
+                await openFilesInRecord(record, selection.filePaths);
+              } catch (error) {
+                dialog.showErrorBox('CARTA could not open the files', asAppError(error).message);
+              }
+            }
+          },
+        },
+        { type: 'separator' },
+        { role: 'close' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+  ]));
+}
+
+function installIpc() {
+  ipcMain.handle('carta:drop-files', async (event, nativePaths) => {
+    const record = records.get(event.sender.id);
+    if (
+      !record ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !Array.isArray(nativePaths) ||
+      nativePaths.length === 0 ||
+      nativePaths.length > 1_000
+    ) return;
+    if (nativePaths.some((candidate) => typeof candidate !== 'string' || candidate.length > 32_768)) return;
+    try {
+      await openFilesInRecord(record, nativePaths);
+    } catch (error) {
+      dialog.showErrorBox('CARTA could not open the files', asAppError(error).message);
+    }
+  });
+  ipcMain.handle('carta:retry', async (event) => {
+    const record = records.get(event.sender.id);
+    if (record) await launchRecord(record);
+  });
+  ipcMain.handle('carta:copy-diagnostics', (event) => {
+    const record = records.get(event.sender.id);
+    if (record) clipboard.writeText(diagnosticText(record));
+  });
+  ipcMain.handle('carta:open-help', () => shell.openExternal('https://learn.microsoft.com/windows/wsl/install'));
+}
+
+let initialRequest;
+let initialError;
+try {
+  initialRequest = parseDesktopArguments(process.argv, { isPackaged: app.isPackaged });
+} catch (error) {
+  initialError = asAppError(error, 'INVALID_ARGUMENT');
+  initialRequest = { backendArgs: [], files: [], inspect: false };
+}
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    try {
+      const request = parseDesktopArguments(argv, { isPackaged: app.isPackaged });
+      createCartaWindow(request);
+    } catch (error) {
+      void dialog.showErrorBox('CARTA could not open the request', asAppError(error).message);
+    }
+  });
+
+  app.whenReady().then(() => {
+    logger = createLogger(path.join(app.getPath('userData'), 'logs'));
+    installMenu();
+    installIpc();
+    if (initialError) {
+      void dialog.showErrorBox('Invalid CARTA command line', initialError.message);
+    }
+    createCartaWindow(initialRequest);
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createCartaWindow({ backendArgs: [], files: [], inspect: false });
+    }
+  });
+
+  app.on('before-quit', (event) => {
+    if (quitCleanupStarted) return;
+    event.preventDefault();
+    quitCleanupStarted = true;
+    isQuitting = true;
+    void Promise.all(Array.from(records.values(), (record) => record.session?.stop()))
+      .finally(() => app.exit(0));
+  });
+
+  app.on('window-all-closed', () => {
+    if (!quitCleanupStarted) app.quit();
+  });
+}

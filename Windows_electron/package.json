@@ -1,0 +1,76 @@
+{
+  "name": "carta-windows-electron",
+  "version": "6.0.0",
+  "description": "CARTA Desktop for Windows, backed by CARTA running in WSL 2",
+  "productName": "CARTA",
+  "main": "src/main.js",
+  "private": true,
+  "license": "CC0-1.0",
+  "author": "CARTA",
+  "repository": "https://github.com/CARTAvis/carta-package",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "check": "node scripts/check.js",
+    "test": "node --test",
+    "smoke:wsl": "node scripts/smoke-wsl.js",
+    "smoke:electron": "node scripts/smoke-electron.js",
+    "dist": "npm run check && npm test && node scripts/verify-payload.js && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "44.4.1",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "org.cartavis.carta",
+    "productName": "CARTA",
+    "asar": true,
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "carta",
+        "to": "carta"
+      },
+      {
+        "from": "src/resources/carta-launcher.sh",
+        "to": "launcher/carta-launcher.sh"
+      }
+    ],
+    "win": {
+      "icon": "carta/carta.png",
+      "signExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "CARTA-${version}-Windows-${arch}.${ext}",
+      "fileAssociations": [
+        {
+          "ext": [
+            "fits",
+            "fit",
+            "fts"
+          ],
+          "name": "FITS Image",
+          "role": "Viewer"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
