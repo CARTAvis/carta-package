@@ -9,7 +9,7 @@ This package runs the Windows Electron shell natively and runs the bundled CARTA
 - An x86-64 Ubuntu distro named `Ubuntu` by default
 - Node.js 22.12 or later for development
 
-WSL 1, Windows on ARM, automatic WSL installation, code signing, automatic publishing, and CASA data updates are outside this package's scope.
+WSL 1, Windows on ARM, automatic WSL installation, code signing, automatic publishing, and CASA data updates are outside this package's scope. CASA measures data is refreshed when a new application release is assembled; it is never downloaded during application startup.
 
 ## Payload
 
@@ -63,7 +63,55 @@ npm start -- D:\data\cube.fits -- --verbosity=5 --read_only_mode
 npm run dist
 ```
 
-This creates an unsigned, per-user, x64 NSIS installer in `dist/`. The installer associates `.fits`, `.fit`, and `.fts` files with CARTA. Code signing is disabled, while CARTA icon and executable metadata editing remain enabled.
+This creates an unsigned, per-user, x64 NSIS installer in `dist/`. The installer associates `.fits`, `.fit`, and `.fts` files with CARTA. Executable resource editing is disabled until a CARTA signing pipeline exists: editing the upstream Electron executable without re-signing it causes Windows Device Guard to block the application. The unsigned build therefore retains Electron's executable metadata/icon while the NSIS product remains CARTA.
+
+## Application updates
+
+Installed builds check for an application update 15 seconds after startup. **Help → Check for Updates…** performs an immediate visible check. When an update is found, CARTA asks before downloading it and offers **Update**, **Remind me in 7 days**, or **Skip this version**. Downloads show a small progress window with cancel and retry actions. Once ready, CARTA offers **Restart now** or **Later**. Restarting first stops every owned WSL backend session and then launches the NSIS updater; **Later** leaves the downloaded update for installation when CARTA next exits.
+
+The production feed is the public GitHub repository `CARTAvis/carta`. A release must contain these three matching assets produced by `npm run dist`:
+
+```text
+CARTA-<version>-Windows-x64.exe
+CARTA-<version>-Windows-x64.exe.blockmap
+latest.yml
+```
+
+`npm run dist` uses `--publish never`, so it never uploads or publishes a release. Uploading assets and creating the GitHub Release remain explicit release-engineering steps. Draft releases are ignored; prereleases are accepted only by a prerelease build or when `CARTA_UPDATE_ALLOW_PRERELEASE=1` is set.
+
+### Local end-to-end update test
+
+A test repository is not required. Use a locally served generic feed:
+
+1. Build and install the baseline version, currently 6.0.0:
+
+   ```powershell
+   npm run dist
+   .\dist\CARTA-6.0.0-Windows-x64.exe
+   ```
+
+2. Build a higher-version update without editing or committing `package.json`:
+
+   ```powershell
+   npx electron-builder --win nsis --x64 --publish never --config.extraMetadata.version=6.0.1
+   ```
+
+3. In one terminal, serve the generated installer, blockmap, and `latest.yml`:
+
+   ```powershell
+   npm run serve:updates
+   ```
+
+4. Start the installed 6.0.0 build from another terminal with the test feed override:
+
+   ```powershell
+   $env:CARTA_UPDATE_URL = 'http://127.0.0.1:8080'
+   & "$env:LOCALAPPDATA\Programs\CARTA\CARTA.exe"
+   ```
+
+5. Select **Help → Check for Updates…**, choose **Update**, wait for the download, then choose **Restart now**. Confirm that CARTA reports 6.0.1 and that no `carta_backend` process from the old app remains. Repeat once with **Later**, exit CARTA normally, and confirm that the update is installed on the next launch.
+
+For a GitHub-specific integration test, a separate **public** test repository is recommended so production releases are not polluted. Upload the same three files and launch the baseline app with `CARTA_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download`. A private test repository requires authenticated update requests and is not covered by the public desktop feed.
 
 ## Path behavior
 
@@ -86,5 +134,6 @@ Generic SMB paths such as `\\server\share\cube.fits` must first be mounted insid
 - Tokens travel to WSL over stdin and are neither command-line arguments nor desktop log fields.
 - Drag/drop and **File → Open FITS Files** translate and validate every path before calling the frontend adapter.
 - Electron diagnostics are written under `%APPDATA%\CARTA\logs`; backend logs remain under `~/.carta/log` in WSL.
+- The Windows application updater does not launch `casa_data_autoupdate`; an independent `CasaDataUpdater` is future work. Until then, CASA measures data is refreshed when a complete application release is assembled.
 
 See [architecture.md](docs/architecture.md), the [glossary](docs/GLOSSARY.md), and the ADRs in [docs/adr](docs/adr).

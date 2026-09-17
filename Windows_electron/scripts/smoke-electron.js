@@ -9,12 +9,16 @@ const execFilePromise = promisify(execFile);
 async function main() {
   const projectRoot = path.join(__dirname, '..');
   const executable = process.env.CARTA_SMOKE_EXECUTABLE || require('electron');
-  const args = process.env.CARTA_SMOKE_EXECUTABLE ? [] : ['.'];
-  const child = spawn(executable, args, {
+  const packaged = Boolean(process.env.CARTA_SMOKE_EXECUTABLE);
+  const command = packaged ? 'powershell.exe' : executable;
+  const args = packaged
+    ? ['-NoProfile', '-NonInteractive', '-Command', '& $env:CARTA_SMOKE_EXECUTABLE']
+    : ['.'];
+  const child = spawn(command, args, {
     cwd: projectRoot,
     env: {
       ...process.env,
-      CARTA_SMOKE_AUTO_QUIT_MS: '500',
+      CARTA_SMOKE_AUTO_QUIT_MS: process.env.CARTA_SMOKE_AUTO_QUIT_MS || '500',
       CARTA_SMOKE_MODE: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -42,6 +46,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error.message);
+  console.error(error.stack || error.message);
+  if (error.code) console.error(`code=${error.code} errno=${error.errno} syscall=${error.syscall}`);
   process.exitCode = 1;
 });

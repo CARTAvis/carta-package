@@ -59,3 +59,9 @@ The implementation hides token delivery, launcher argv, port discovery, readines
 ## Failure behavior
 
 The loading page reports which phase failed: WSL preflight, path translation, backend startup, or frontend load. It offers retry, diagnostics copying, and WSL setup help. A failed startup retains no intentionally running backend; Carta's own initial/exit timeouts are secondary safeguards.
+
+## Application updates
+
+`UpdateManager` is the sole interface to `electron-updater`. It hides the startup/manual checks, GitHub versus generic feeds, persisted skip/remind choices, download progress UI, user prompts, cancellation/retry, and install handoff. Before `quitAndInstall`, it crosses the existing backend-session seam through `prepareToQuit()` so every WSL process group is stopped before Electron closes its windows.
+
+The current update unit is the complete Windows application, including the Carta Payload and bundled CASA measures data. A separate `CasaDataUpdater` is intentionally deferred and must not be implemented by invoking the macOS `casa_data_autoupdate` script.

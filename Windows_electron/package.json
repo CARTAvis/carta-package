@@ -17,7 +17,11 @@
     "test": "node --test",
     "smoke:wsl": "node scripts/smoke-wsl.js",
     "smoke:electron": "node scripts/smoke-electron.js",
-    "dist": "npm run check && npm test && node scripts/verify-payload.js && electron-builder --win nsis --x64"
+    "serve:updates": "node scripts/serve-updates.js dist 8080",
+    "dist": "npm run check && npm test && node scripts/verify-payload.js && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.9"
   },
   "devDependencies": {
     "electron": "44.4.1",
@@ -26,6 +30,13 @@
   "build": {
     "appId": "org.cartavis.carta",
     "productName": "CARTA",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "CARTAvis",
+        "repo": "carta"
+      }
+    ],
     "asar": true,
     "files": [
       "src/**/*",
@@ -43,7 +54,7 @@
     ],
     "win": {
       "icon": "carta/carta.png",
-      "signExecutable": false,
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",

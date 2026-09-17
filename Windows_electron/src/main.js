@@ -20,12 +20,15 @@ const { createLogger } = require('./modules/logger');
 const { PathGateway } = require('./modules/path-gateway');
 const { AppError, asAppError } = require('./modules/app-error');
 const { WslGateway } = require('./modules/wsl-gateway');
+const { createUpdateStateStore, UpdateManager } = require('./modules/update-manager');
+const { createUpdateProgress } = require('./modules/update-progress');
 
 const records = new Map();
 const runtimeCache = new Map();
 let isQuitting = false;
 let quitCleanupStarted = false;
 let logger;
+let updateManager;
 
 function selectedDistro(request) {
   return request.wslDistro || process.env.CARTA_WSL_DISTRO || 'Ubuntu';
@@ -61,6 +64,13 @@ function diagnosticText(record) {
     `Message: ${error?.message || 'none'}`,
     `Desktop log: ${logger.logPath}`,
   ].join('\n');
+}
+
+async function prepareToQuit() {
+  if (quitCleanupStarted) return;
+  quitCleanupStarted = true;
+  isQuitting = true;
+  await Promise.all(Array.from(records.values(), (record) => record.session?.stop()));
 }
 
 async function prepareRuntime(distro) {
@@ -336,6 +346,19 @@ function installMenu() {
         { role: 'togglefullscreen' },
       ],
     },
+    {
+      label: 'Help',
+      submenu: [
+        {
+          label: 'Check for Updates…',
+          click: () => { void updateManager?.check({ manual: true }); },
+        },
+        {
+          label: 'CARTA Documentation',
+          click: () => { void shell.openExternal('https://carta.readthedocs.io/'); },
+        },
+      ],
+    },
   ]));
 }
 
@@ -391,12 +414,29 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(() => {
     logger = createLogger(path.join(app.getPath('userData'), 'logs'));
+    const { autoUpdater, CancellationToken } = require('electron-updater');
+    const getParentWindow = () => BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    updateManager = new UpdateManager({
+      appVersion: app.getVersion(),
+      autoUpdater,
+      beforeInstall: prepareToQuit,
+      createCancellationToken: () => new CancellationToken(),
+      dialog,
+      downloadOnly: process.env.CARTA_UPDATE_TEST_DOWNLOAD_ONLY === '1',
+      feedUrl: process.env.CARTA_UPDATE_URL,
+      getParentWindow,
+      isPackaged: app.isPackaged,
+      logger,
+      progress: createUpdateProgress({ BrowserWindow, getParentWindow }),
+      stateStore: createUpdateStateStore(app.getPath('userData')),
+    });
     installMenu();
     installIpc();
     if (initialError) {
       void dialog.showErrorBox('Invalid CARTA command line', initialError.message);
     }
     createCartaWindow(initialRequest);
+    updateManager.start();
   });
 
   app.on('activate', () => {
@@ -408,10 +448,7 @@ if (!hasSingleInstanceLock) {
   app.on('before-quit', (event) => {
     if (quitCleanupStarted) return;
     event.preventDefault();
-    quitCleanupStarted = true;
-    isQuitting = true;
-    void Promise.all(Array.from(records.values(), (record) => record.session?.stop()))
-      .finally(() => app.exit(0));
+    void prepareToQuit().finally(() => app.quit());
   });
 
   app.on('window-all-closed', () => {
