@@ -9,7 +9,7 @@ The macOS implementation mixes global paths and tokens, does not wait for readin
 
 ## Decision
 
-Each BrowserWindow owns a `BackendSession` with a unique token, port, Linux PID, and process group. The session starts through a fixed launcher, binds to localhost, and becomes ready only after an HTTP probe succeeds. Window close targets that process group with TERM and a timed KILL fallback.
+Each BrowserWindow owns a `BackendSession` with a unique token, port, Linux PID, and process group. The session starts through a fixed launcher, binds to localhost, and becomes ready only after an HTTP probe succeeds. Window close targets only the first process group ID emitted by that session's `setsid` launcher, using TERM and a timed KILL fallback; cleanup never searches for backends by process name or port.
 
 ## Consequences
 

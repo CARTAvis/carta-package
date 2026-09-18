@@ -25,7 +25,7 @@ if [ ! -x "$backend_path" ]; then
 fi
 
 export CARTA_AUTH_TOKEN
-export CASAPATH="$bundle_path/etc linux"
+export CASAPATH="../../../../../$bundle_path/etc linux"
 export LD_LIBRARY_PATH="$bundle_path/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export NO_AT_BRIDGE=1
 export GTK_MODULES=""

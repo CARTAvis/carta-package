@@ -53,8 +53,8 @@
       }
     ],
     "win": {
-      "icon": "carta/carta.png",
-      "signAndEditExecutable": false,
+      "icon": "src/resources/carta.png",
+      "signExecutable": false,
       "target": [
         {
           "target": "nsis",

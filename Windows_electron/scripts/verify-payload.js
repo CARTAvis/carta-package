@@ -9,7 +9,6 @@ const required = [
   'carta/lib',
   'carta/etc/data',
   'carta/share/carta/frontend/index.html',
-  'carta/carta.png',
   'src/resources/carta-launcher.sh',
 ];
 

@@ -22,6 +22,8 @@ const { AppError, asAppError } = require('./modules/app-error');
 const { WslGateway } = require('./modules/wsl-gateway');
 const { createUpdateStateStore, UpdateManager } = require('./modules/update-manager');
 const { createUpdateProgress } = require('./modules/update-progress');
+const { installFullscreenEscape, toggleFullscreen } = require('./modules/fullscreen');
+const { requestQuit } = require('./modules/quit-confirmation');
 
 const records = new Map();
 const runtimeCache = new Map();
@@ -267,6 +269,7 @@ function createCartaWindow(request) {
       sandbox: true,
     },
   });
+  installFullscreenEscape(window);
   const record = {
     closing: false,
     error: undefined,
@@ -298,65 +301,68 @@ function createCartaWindow(request) {
   return window;
 }
 
+function closeFocusedCartaWindow() {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && records.has(focused.webContents.id)) focused.close();
+}
+
 function installMenu() {
+  const name = app.name;
+
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
-      label: 'File',
+      label: name,
       submenu: [
         {
           label: 'New CARTA Window',
           accelerator: 'Ctrl+N',
           click: () => createCartaWindow({ backendArgs: [], files: [], inspect: false }),
         },
+        { type: 'separator' },
         {
-          label: 'Open FITS Files…',
-          accelerator: 'Ctrl+O',
-          click: async () => {
-            const focused = BrowserWindow.getFocusedWindow();
-            const record = focused ? records.get(focused.webContents.id) : undefined;
-            if (!record) return;
-            const selection = await dialog.showOpenDialog(focused, {
-              properties: ['openFile', 'multiSelections'],
-              filters: [{ name: 'FITS images', extensions: ['fits', 'fit', 'fts'] }],
-            });
-            if (!selection.canceled) {
-              try {
-                await openFilesInRecord(record, selection.filePaths);
-              } catch (error) {
-                dialog.showErrorBox('CARTA could not open the files', asAppError(error).message);
-              }
-            }
-          },
-        },
-        { type: 'separator' },
-        { role: 'close' },
-        { role: 'quit' },
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'reload' },
-        { role: 'toggleDevTools' },
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-      ],
-    },
-    {
-      label: 'Help',
-      submenu: [
-        {
-          label: 'Check for Updates…',
+          label: 'Check for Updates...',
           click: () => { void updateManager?.check({ manual: true }); },
         },
+        { type: 'separator' },
         {
-          label: 'CARTA Documentation',
-          click: () => { void shell.openExternal('https://carta.readthedocs.io/'); },
+          label: 'Toggle Full Screen',
+          accelerator: 'F11',
+          click: () => toggleFullscreen(BrowserWindow.getFocusedWindow()),
         },
+        { type: 'separator' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        {
+          label: 'Close Window',
+          accelerator: 'Ctrl+W',
+          click: closeFocusedCartaWindow,
+        },
+        {
+          label: `Quit ${name}`,
+          accelerator: 'Ctrl+Q',
+          click: () => {
+            void requestQuit({
+              app,
+              dialog,
+              parentWindow: BrowserWindow.getFocusedWindow(),
+              windowCount: records.size,
+            });
+          },
+        },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'delete' },
+        { type: 'separator' },
+        { role: 'selectall' },
       ],
     },
   ]));

@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { AppError } = require('./app-error');
 
 const URL_PORT_PATTERN = /https?:\/\/[^\s/:]+:(\d+)/iu;
-const PID_PATTERN = /CARTA_BACKEND_PID=(\d+)/u;
+const PROCESS_GROUP_PATTERN = /^CARTA_BACKEND_PID=(\d+)\r?$/mu;
 const MANAGED_BACKEND_OPTIONS = new Set([
   '--browser',
   '--debug_no_auth',
@@ -93,7 +93,7 @@ class BackendSession extends EventEmitter {
     this.wsl = wsl;
     this.authToken = randomUUID();
     this.child = undefined;
-    this.linuxPid = undefined;
+    this.backendProcessGroupId = undefined;
     this.port = undefined;
     this.stopPromise = undefined;
   }
@@ -142,7 +142,7 @@ class BackendSession extends EventEmitter {
         reject(error);
       };
       const maybeReady = () => {
-        if (readinessStarted || !this.port || !this.linuxPid) return;
+        if (readinessStarted || !this.port || !this.backendProcessGroupId) return;
         readinessStarted = true;
         const httpUrl = `http://127.0.0.1:${this.port}/`;
         this.waitUntilReady(httpUrl)
@@ -158,8 +158,13 @@ class BackendSession extends EventEmitter {
       const inspectOutput = (chunk) => {
         const text = chunk.toString('utf8');
         outputTail = `${outputTail}${text}`.slice(-8_192);
-        const pidMatch = outputTail.match(PID_PATTERN);
-        if (pidMatch) this.linuxPid = Number(pidMatch[1]);
+        const groupMatch = outputTail.match(PROCESS_GROUP_PATTERN);
+        if (!this.backendProcessGroupId && groupMatch) {
+          const processGroupId = Number(groupMatch[1]);
+          if (Number.isSafeInteger(processGroupId) && processGroupId > 1) {
+            this.backendProcessGroupId = processGroupId;
+          }
+        }
         const portMatch = outputTail.match(URL_PORT_PATTERN);
         if (portMatch) this.port = Number(portMatch[1]);
         maybeReady();
@@ -201,18 +206,21 @@ class BackendSession extends EventEmitter {
     const child = this.child;
     if (!child) return;
 
-    if (this.linuxPid) {
+    const processGroupId = this.backendProcessGroupId;
+    // The negative target is the process group created by this session's
+    // setsid launcher; never search for or kill backends by name or port.
+    if (processGroupId) {
       try {
-        await this.wsl.exec('/bin/kill', ['-TERM', '--', `-${this.linuxPid}`], { timeoutMs: 5_000 });
+        await this.wsl.exec('/bin/kill', ['-TERM', '--', `-${processGroupId}`], { timeoutMs: 5_000 });
       } catch {
         // The backend may already have exited.
       }
     }
 
     let exited = await waitForChildExit(child, 5_000);
-    if (!exited && this.linuxPid) {
+    if (!exited && processGroupId) {
       try {
-        await this.wsl.exec('/bin/kill', ['-KILL', '--', `-${this.linuxPid}`], { timeoutMs: 5_000 });
+        await this.wsl.exec('/bin/kill', ['-KILL', '--', `-${processGroupId}`], { timeoutMs: 5_000 });
       } catch {
         // Fall through to terminating the attached wsl.exe process.
       }
