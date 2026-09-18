@@ -80,6 +80,12 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "en_US"
+      ],
+      "multiLanguageInstaller": false,
+      "language": "1033",
+      "displayLanguageSelector": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     }
