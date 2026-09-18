@@ -66,7 +66,7 @@ This creates an unsigned, per-user, x64 NSIS installer in `dist/`. The installer
 
 ## Application updates
 
-Installed builds check for an application update 15 seconds after startup. **CARTA → Check for Updates...** performs an immediate visible check. When an update is found, CARTA asks before downloading it and offers **Update**, **Remind me in 7 days**, or **Skip this version**. Downloads show a small progress window with cancel and retry actions. Once ready, CARTA offers **Restart now** or **Later**. Restarting first stops every owned WSL backend session and then launches the NSIS updater; **Later** leaves the downloaded update for installation when CARTA next exits.
+Installed builds check for an application update 5 seconds after startup. **CARTA → Check for Updates...** performs an immediate visible check. When an update is found, CARTA asks before downloading it and offers **Update**, **Remind me in 7 days**, or **Skip this version**. Downloads show a small progress window with cancel and retry actions. Once ready, CARTA offers **Restart now** or **Later**. Restarting first stops every owned WSL backend session and then launches the NSIS updater; **Later** leaves the downloaded update for installation when CARTA next exits.
 
 **CARTA → Close Window** (`Ctrl+W`) closes only the focused CARTA window and its backend. **CARTA → Quit CARTA** (`Ctrl+Q`) closes all CARTA windows and stops all backends; when multiple windows are open, it first asks for confirmation.
 

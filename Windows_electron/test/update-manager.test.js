@@ -119,7 +119,7 @@ test('configures packaged updates and a generic test feed', () => {
   assert.equal(updater.autoInstallOnAppQuit, true);
   assert.equal(updater.allowDowngrade, false);
   assert.equal(updater.disableWebInstaller, true);
-  assert.deepEqual(timers.map((timer) => timer.delay), [15_000]);
+  assert.deepEqual(timers.map((timer) => timer.delay), [5_000]);
 });
 
 test('manual check cancels the delayed initial check', async () => {

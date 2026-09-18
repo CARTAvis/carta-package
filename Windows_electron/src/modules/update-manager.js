@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULT_INITIAL_CHECK_DELAY_MS = 15_000;
+const DEFAULT_INITIAL_CHECK_DELAY_MS = 5_000;
 const REMIND_AFTER_DAYS = 7;
 
 function dialogOptions(parent, options) {
