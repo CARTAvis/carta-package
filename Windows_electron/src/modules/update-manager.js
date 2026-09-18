@@ -112,6 +112,7 @@ class UpdateManager {
     isPackaged,
     logger,
     progress = createNoopProgress(),
+    clearTimeout = globalThis.clearTimeout,
     scheduleTimeout = setTimeout,
     stateStore = {
       clearRemindAfter() {},
@@ -134,6 +135,7 @@ class UpdateManager {
     this.isPackaged = isPackaged;
     this.logger = logger;
     this.progress = progress;
+    this.clearTimeout = clearTimeout;
     this.scheduleTimeout = scheduleTimeout;
     this.stateStore = stateStore;
     this.enabled = false;
@@ -148,6 +150,7 @@ class UpdateManager {
     this.availableDialogOpen = false;
     this.readyDialogOpen = false;
     this.lastProgressBucket = -1;
+    this.initialCheckTimer = undefined;
   }
 
   start() {
@@ -194,8 +197,11 @@ class UpdateManager {
     });
     this.enabled = true;
 
-    const initialTimer = this.scheduleTimeout(() => { void this.check(); }, this.initialCheckDelayMs);
-    initialTimer?.unref?.();
+    this.initialCheckTimer = this.scheduleTimeout(() => {
+      this.initialCheckTimer = undefined;
+      void this.check();
+    }, this.initialCheckDelayMs);
+    this.initialCheckTimer?.unref?.();
     return true;
   }
 
@@ -212,6 +218,7 @@ class UpdateManager {
     }
 
     if (manual) {
+      this.cancelInitialCheck();
       this.clearSuppression();
       this.manualCheck = true;
     }
@@ -228,6 +235,12 @@ class UpdateManager {
   clearSuppression() {
     this.stateStore.clearSkippedVersion();
     this.stateStore.clearRemindAfter();
+  }
+
+  cancelInitialCheck() {
+    if (!this.initialCheckTimer) return;
+    this.clearTimeout(this.initialCheckTimer);
+    this.initialCheckTimer = undefined;
   }
 
   async onUpdateAvailable(info) {

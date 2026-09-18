@@ -62,7 +62,10 @@ function createStateStore() {
 
 function fixture(overrides = {}) {
   const updater = new EventEmitter();
-  updater.checkForUpdates = async () => ({ updateInfo: { version: '6.0.1' } });
+  updater.checkForUpdates = async () => {
+    updater.checkCalls = (updater.checkCalls || 0) + 1;
+    return { updateInfo: { version: '6.0.1' } };
+  };
   updater.downloadUpdate = async (token) => {
     updater.downloadCalls = (updater.downloadCalls || 0) + 1;
     updater.downloadArgs = [token];
@@ -97,9 +100,11 @@ function fixture(overrides = {}) {
     ])),
     progress,
     scheduleTimeout: (callback, delay) => {
-      timers.push({ callback, delay });
-      return { unref() {} };
+      const timer = { callback, delay, unref() {} };
+      timers.push(timer);
+      return timer;
     },
+    clearTimeout: (timer) => { timer.cleared = true; },
     stateStore,
     ...overrides,
   });
@@ -115,6 +120,18 @@ test('configures packaged updates and a generic test feed', () => {
   assert.equal(updater.allowDowngrade, false);
   assert.equal(updater.disableWebInstaller, true);
   assert.deepEqual(timers.map((timer) => timer.delay), [15_000]);
+});
+
+test('manual check cancels the delayed initial check', async () => {
+  const { manager, timers, updater } = fixture();
+  manager.start();
+
+  await manager.check({ manual: true });
+  if (!timers[0].cleared) timers[0].callback();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(timers[0].cleared, true);
+  assert.equal(updater.checkCalls, 1);
 });
 
 test('uses the CARTAvis/carta GitHub feed by default', () => {
