@@ -435,7 +435,16 @@ class UpdateManager {
     this.downloadInProgress = false;
     this.cancellationToken = undefined;
     this.logger.error('updater.download-failed', { message });
-    this.progress.showError(message);
+    // The progress window may already be closed, e.g. the user closed it while
+    // the finished download was being verified. Report the failure anyway.
+    if (this.progress.showError(message) === false) {
+      void this.showMessage({
+        type: 'error',
+        title: 'Unable to download update',
+        message: 'CARTA could not download the update.',
+        detail: message,
+      }).catch((error) => this.onUnexpectedError(error));
+    }
   }
 
   async onUnexpectedError(error) {

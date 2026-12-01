@@ -103,6 +103,14 @@ A test repository is not required. Use a locally served generic feed:
    npm run serve:updates
    ```
 
+   To slow the installer download and observe progress states, pass a limit in KB/s:
+
+   ```powershell
+   npm run serve:updates -- 512
+   ```
+
+   The default is unlimited. `CARTA_UPDATE_THROTTLE_KBPS` can also be used when the server is started directly; a limit given on the command line takes precedence.
+
 4. Start the installed 6.0.0 build from another terminal with the test feed override:
 
    ```powershell

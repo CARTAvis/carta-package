@@ -256,3 +256,13 @@ test('updater logs redact user profiles and URL tokens', () => {
   assert.match(message, /%USERPROFILE%/u);
   assert.match(message, /token=\[REDACTED\]/u);
 });
+
+test('a download failure after the progress window closed is shown in a dialog', async () => {
+  const { manager, messages, progress } = fixture();
+  manager.start();
+  progress.showError = () => false;
+  manager.showDownloadError(new Error('sha512 checksum mismatch'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(messages.at(-1).title, 'Unable to download update');
+  assert.match(messages.at(-1).detail, /checksum/u);
+});

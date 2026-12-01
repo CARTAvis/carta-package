@@ -1,16 +1,44 @@
 'use strict';
 
-function parentWindowOptions(getParentWindow) {
-  const parent = getParentWindow?.();
-  return parent && !parent.isDestroyed() ? { parent } : {};
+function usableWindow(candidate) {
+  return candidate && !candidate.isDestroyed?.() ? candidate : undefined;
 }
 
-function updateScript(percent, detail) {
+// Sizes follow the Windows Explorer convention: 1024-based, labelled KB/MB/GB.
+function formatBytes(bytes) {
+  if (bytes <= 0) return '0 B';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatTimeLeft(seconds) {
+  if (!(seconds > 0)) return '';
+  if (seconds < 60) return `${Math.ceil(seconds)} sec left`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest > 0 ? `${hours} hr ${rest} min left` : `${hours} hr left`;
+}
+
+function updateScript(percent, detail, isComplete) {
   return `
     const bar = document.getElementById('bar');
     bar.value = ${percent};
     document.getElementById('info').textContent = ${JSON.stringify(detail)};
+    document.getElementById('title').textContent = ${JSON.stringify(isComplete ? 'Preparing update' : 'Downloading update')};
+    document.getElementById('cancel').hidden = ${isComplete};
   `;
+}
+
+function setTaskbarProgress(target, progress, mode = 'normal') {
+  if (!usableWindow(target) || typeof target.setProgressBar !== 'function') return;
+  try {
+    target.setProgressBar(progress, { mode });
+  } catch {
+    // Taskbar progress is optional and must not affect the update flow.
+  }
 }
 
 function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined }) {
@@ -18,8 +46,18 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
   let state = 'closed';
   let onCancel;
   let onRetry;
+  let uiUpdateQueue;
+  // The window that owns the taskbar progress, chosen once per open(). Asking
+  // getParentWindow() on every update could return the progress window itself
+  // (once it has focus) or another CARTA window, leaving a stale indicator.
+  let taskbarWindow;
+  let lastFraction = 0;
 
   function close() {
+    setTaskbarProgress(taskbarWindow, -1);
+    taskbarWindow = undefined;
+    lastFraction = 0;
+    uiUpdateQueue = undefined;
     state = 'closed';
     onCancel = undefined;
     onRetry = undefined;
@@ -48,21 +86,30 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
     onCancel = cancel;
     onRetry = retry;
     state = 'downloading';
+    taskbarWindow = usableWindow(getParentWindow?.());
+    setTaskbarProgress(taskbarWindow, 0);
     const html = `<!doctype html>
       <html><head><meta charset="utf-8"><style>
         :root { color-scheme: light dark; font-family: "Segoe UI", sans-serif; }
-        body { margin: 0; padding: 22px; background: Canvas; color: CanvasText; }
-        h2 { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
-        p { margin: 0 0 14px; font-size: 13px; }
-        progress { width: 100%; height: 12px; }
-        #info, #error { margin-top: 8px; font-size: 12px; color: GrayText; }
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 20px 22px 18px; overflow: hidden; background: Canvas; color: CanvasText; }
+        h2 { margin: 0 0 10px; font-size: 19px; font-weight: 600; }
+        p { margin: 0 0 18px; font-size: 13px; color: GrayText; }
+        progress { display: block; width: 100%; height: 10px; appearance: none; border: 0; border-radius: 999px; background: #e1e5ea; overflow: hidden; }
+        progress::-webkit-progress-bar { background: #e1e5ea; border-radius: 999px; }
+        progress::-webkit-progress-value { background: #1677d2; border-radius: 999px; }
+        @media (prefers-color-scheme: dark) {
+          progress, progress::-webkit-progress-bar { background: #3b4654; }
+          progress::-webkit-progress-value { background: #4d9bea; }
+        }
+        #info, #error { min-height: 16px; margin-top: 9px; font-size: 12px; color: GrayText; }
         #error { color: #b00020; white-space: pre-wrap; overflow-wrap: anywhere; }
         #actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-        button { min-width: 80px; padding: 6px 14px; }
+        button { min-width: 80px; min-height: 32px; padding: 5px 14px; }
       </style></head><body>
-        <h2 id="title">Downloading CARTA update</h2>
-        <p>Version <span id="version"></span></p>
-        <progress id="bar" value="0" max="100"></progress>
+        <h2 id="title">Downloading update</h2>
+        <p>Update to CARTA <span id="version"></span></p>
+        <progress id="bar" value="0" max="100" aria-label="Update download progress"></progress>
         <div id="info">Starting download…</div>
         <div id="error" hidden></div>
         <div id="actions">
@@ -74,7 +121,7 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
           document.getElementById('cancel').onclick = () => { window.location.href = 'carta-update://cancel'; };
           document.getElementById('retry').onclick = () => { window.location.href = 'carta-update://retry'; };
           window.showDownloading = () => {
-            document.getElementById('title').textContent = 'Downloading CARTA update';
+            document.getElementById('title').textContent = 'Downloading update';
             document.getElementById('bar').hidden = false;
             document.getElementById('bar').value = 0;
             document.getElementById('info').hidden = false;
@@ -84,7 +131,7 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
             document.getElementById('cancel').hidden = false;
           };
           window.showError = (message) => {
-            document.getElementById('title').textContent = 'CARTA update download failed';
+            document.getElementById('title').textContent = 'Unable to download update';
             document.getElementById('bar').hidden = true;
             document.getElementById('info').hidden = true;
             const error = document.getElementById('error');
@@ -97,9 +144,10 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
       </body></html>`;
 
     window = new BrowserWindow({
-      ...parentWindowOptions(getParentWindow),
+      ...(taskbarWindow ? { parent: taskbarWindow } : {}),
       width: 430,
-      height: 230,
+      height: 205,
+      useContentSize: true,
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -111,13 +159,14 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
         sandbox: true,
       },
     });
+    uiUpdateQueue = { inFlight: false, pending: undefined, target: window };
     window.setMenu(null);
     window.webContents.on('will-navigate', navigate);
     window.once('ready-to-show', () => {
       if (window && !window.isDestroyed()) window.show();
     });
     window.on('closed', () => {
-      const wasActive = state !== 'closed' && state !== 'cancelling';
+      const wasActive = state === 'downloading' || state === 'error';
       window = undefined;
       state = 'closed';
       if (wasActive) onCancel?.();
@@ -129,8 +178,29 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
     return Boolean(window && !window.isDestroyed());
   }
 
+  function flushUiUpdate(queue) {
+    if (!queue || queue.target !== window || queue.inFlight || !queue.pending || !isOpen()) return;
+    const script = queue.pending;
+    queue.pending = undefined;
+    queue.inFlight = true;
+    void queue.target.webContents.executeJavaScript(script, true)
+      .catch(() => {})
+      .finally(() => {
+        queue.inFlight = false;
+        flushUiUpdate(queue);
+      });
+  }
+
+  function queueUiUpdate(script) {
+    if (!uiUpdateQueue || !isOpen()) return;
+    uiUpdateQueue.pending = script;
+    flushUiUpdate(uiUpdateQueue);
+  }
+
   function showDownloading() {
-    if (isOpen()) void window.webContents.executeJavaScript('window.showDownloading();', true).catch(() => {});
+    lastFraction = 0;
+    setTaskbarProgress(taskbarWindow, 0);
+    queueUiUpdate('window.showDownloading();');
   }
 
   function update(progress) {
@@ -139,20 +209,38 @@ function createUpdateProgress({ BrowserWindow, getParentWindow = () => undefined
     const transferred = Number(progress?.transferred) || 0;
     const total = Number(progress?.total) || 0;
     const bytesPerSecond = Number(progress?.bytesPerSecond) || 0;
-    const format = (bytes) => bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KB`
-      : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    const detail = `${Math.round(percent)}% • ${format(transferred)} / ${format(total)} • ${format(bytesPerSecond)}/s`;
-    void window.webContents.executeJavaScript(updateScript(percent, detail), true).catch(() => {});
+    const format = formatBytes;
+    const remaining = Math.max(0, total - transferred);
+    const timeLeft = formatTimeLeft(bytesPerSecond > 0 ? remaining / bytesPerSecond : 0);
+    const eta = timeLeft ? ` • ${timeLeft}` : '';
+    const speed = bytesPerSecond > 0 ? ` • ${format(bytesPerSecond)}/s` : '';
+    const percentLabel = percent > 0 && percent < 0.1
+      ? '<0.1'
+      : percent > 0 && percent < 1
+        ? percent.toFixed(1)
+        : String(Math.round(percent));
+    const detail = percent >= 100
+      ? `Download complete • ${format(total)} / ${format(total)}`
+      : `${percentLabel}% • ${format(transferred)} / ${format(total)}${speed}${eta}`;
+    lastFraction = percent / 100;
+    setTaskbarProgress(taskbarWindow, lastFraction);
+    if (percent >= 100) state = 'preparing';
+    queueUiUpdate(updateScript(percent, detail, percent >= 100));
   }
 
+  // Returns false when there is no progress window to show the error in, so
+  // the caller can report it another way.
   function showError(message) {
-    if (!isOpen()) return;
+    if (!isOpen()) return false;
     state = 'error';
-    void window.webContents.executeJavaScript(`window.showError(${JSON.stringify(String(message))});`, true).catch(() => {});
+    // Windows draws nothing for an error state at 0, so keep the bar filled to
+    // where the download stopped (or full when it never started).
+    setTaskbarProgress(taskbarWindow, lastFraction > 0 ? lastFraction : 1, 'error');
+    queueUiUpdate(`window.showError(${JSON.stringify(String(message))});`);
+    return true;
   }
 
   return { close, isOpen, open, showDownloading, showError, update };
 }
 
-module.exports = { createUpdateProgress };
+module.exports = { createUpdateProgress, formatBytes, formatTimeLeft };
