@@ -290,3 +290,65 @@ test('a download failure after the progress window closed is shown in a dialog',
   assert.equal(messages.at(-1).title, 'Unable to download update');
   assert.match(messages.at(-1).detail, /checksum/u);
 });
+
+test('restart now shows the bridge, waits for the installer window, then quits', async () => {
+  const steps = [];
+  let launchOptions;
+  const { manager, updater } = fixture({
+    beforeInstall: async () => { steps.push('cleanup'); },
+    installerBridge: {
+      close() { steps.push('bridge-closed'); },
+      show: async ({ version }) => { steps.push(`bridge ${version}`); },
+    },
+    launchInstaller: async (options) => {
+      launchOptions = options;
+      steps.push('launch');
+      return { outcome: 'visible', pid: 42 };
+    },
+    quit: () => { steps.push('quit'); },
+    responses: [0],
+  });
+  manager.start();
+  await manager.onUpdateDownloaded({ version: '6.0.1', downloadedFile: String.raw`C:\updates\CARTA-6.0.1.exe` });
+  assert.deepEqual(steps, ['bridge 6.0.1', 'cleanup', 'launch', 'quit']);
+  assert.equal(launchOptions.installerPath, String.raw`C:\updates\CARTA-6.0.1.exe`);
+  assert.deepEqual(launchOptions.args, ['--updated', '--force-run']);
+  // The installer is already running; quitting must not start a second copy.
+  assert.equal(updater.autoInstallOnAppQuit, false);
+  assert.equal(updater.quitArgs, undefined);
+});
+
+test('an installer that fails to open keeps CARTA running and reports it', async () => {
+  let recovered = false;
+  let quit = false;
+  let bridgeClosed = false;
+  const { manager, messages, updater } = fixture({
+    installerBridge: { close() { bridgeClosed = true; }, show: async () => {} },
+    launchInstaller: async () => {
+      throw Object.assign(new Error('The installer closed before it opened (exit code 2).'), {
+        code: 'INSTALLER_EXITED',
+      });
+    },
+    onInstallFailed: () => { recovered = true; },
+    quit: () => { quit = true; },
+    responses: [0],
+  });
+  manager.start();
+  await manager.onUpdateDownloaded({ version: '6.0.1', downloadedFile: String.raw`C:\updates\CARTA.exe` });
+  assert.equal(bridgeClosed, true);
+  assert.equal(recovered, true);
+  assert.equal(quit, false);
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  assert.equal(messages.at(-1).title, 'CARTA update failed');
+});
+
+test('without PowerShell the update falls back to electron-updater', async () => {
+  const { manager, updater } = fixture({
+    installerBridge: { close() {}, show: async () => {} },
+    launchInstaller: async () => { throw Object.assign(new Error('spawn powershell.exe ENOENT'), { code: 'ENOENT' }); },
+    responses: [0],
+  });
+  manager.start();
+  await manager.onUpdateDownloaded({ version: '6.0.1', downloadedFile: String.raw`C:\updates\CARTA.exe` });
+  assert.deepEqual(updater.quitArgs, [false, true]);
+});

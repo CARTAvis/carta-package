@@ -2,9 +2,13 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { launchInstaller: defaultLaunchInstaller } = require('./installer-handoff');
 
 const DEFAULT_INITIAL_CHECK_DELAY_MS = 5_000;
 const REMIND_AFTER_DAYS = 7;
+// Arguments electron-updater's NsisUpdater passes for a non-silent install
+// that starts CARTA again afterwards.
+const INSTALLER_ARGS = ['--updated', '--force-run'];
 
 function dialogOptions(parent, options) {
   return parent ? [parent, options] : [options];
@@ -38,6 +42,13 @@ function createNoopProgress() {
     showDownloading() {},
     showError() {},
     update() {},
+  };
+}
+
+function createNoopInstallerBridge() {
+  return {
+    close() {},
+    show() { return Promise.resolve(); },
   };
 }
 
@@ -109,10 +120,13 @@ class UpdateManager {
     feedUrl,
     getParentWindow = () => undefined,
     initialCheckDelayMs = DEFAULT_INITIAL_CHECK_DELAY_MS,
+    installerBridge = createNoopInstallerBridge(),
     isPackaged,
+    launchInstaller = defaultLaunchInstaller,
     logger,
     onInstallFailed = () => {},
     progress = createNoopProgress(),
+    quit = () => {},
     clearTimeout = globalThis.clearTimeout,
     scheduleTimeout = setTimeout,
     stateStore = {
@@ -133,10 +147,13 @@ class UpdateManager {
     this.feedUrl = feedUrl;
     this.getParentWindow = getParentWindow;
     this.initialCheckDelayMs = initialCheckDelayMs;
+    this.installerBridge = installerBridge;
     this.isPackaged = isPackaged;
+    this.launchInstaller = launchInstaller;
     this.logger = logger;
     this.onInstallFailed = onInstallFailed;
     this.progress = progress;
+    this.quit = quit;
     this.clearTimeout = clearTimeout;
     this.scheduleTimeout = scheduleTimeout;
     this.stateStore = stateStore;
@@ -399,9 +416,9 @@ class UpdateManager {
       }
 
       try {
-        await this.beforeInstall();
-        this.autoUpdater.quitAndInstall(false, true);
+        await this.installDownloadedUpdate(version, info?.downloadedFile);
       } catch (error) {
+        this.installerBridge.close();
         this.logger.error('updater.install-failed', {
           message: error instanceof Error ? error.message : String(error),
         });
@@ -420,6 +437,41 @@ class UpdateManager {
     } finally {
       this.readyDialogOpen = false;
     }
+  }
+
+  // Shows a "Starting the installer" window, stops the backends, then quits
+  // only once the installer's own window is up. Windows Defender can take ~10 s
+  // to release a new, unsigned installer, and quitting first left the user
+  // with nothing on screen in the meantime.
+  async installDownloadedUpdate(version, installerPath) {
+    await this.installerBridge.show({ version });
+    await this.beforeInstall();
+    if (!installerPath) {
+      this.logger.warn('updater.handoff-unavailable', { reason: 'no-installer-path' });
+      this.autoUpdater.quitAndInstall(false, true);
+      return;
+    }
+
+    let result;
+    try {
+      result = await this.launchInstaller({
+        installerPath,
+        args: INSTALLER_ARGS,
+        onStarted: (pid) => this.logger.info('updater.installer-started', { pid }),
+      });
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      // PowerShell is unavailable; let electron-updater start the installer.
+      this.logger.warn('updater.handoff-unavailable', { reason: 'powershell-missing' });
+      this.autoUpdater.quitAndInstall(false, true);
+      return;
+    }
+
+    this.logger.info('updater.installer-handoff', result);
+    // The installer is already running, so electron-updater must not start
+    // another (silent) copy when CARTA quits.
+    this.autoUpdater.autoInstallOnAppQuit = false;
+    this.quit();
   }
 
   async onError(error) {

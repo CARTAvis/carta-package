@@ -22,6 +22,7 @@ const { AppError, asAppError } = require('./modules/app-error');
 const { WslGateway } = require('./modules/wsl-gateway');
 const { createUpdateStateStore, UpdateManager } = require('./modules/update-manager');
 const { createUpdateProgress } = require('./modules/update-progress');
+const { createInstallerBridge } = require('./modules/installer-bridge');
 const { installFullscreenEscape, toggleFullscreen } = require('./modules/fullscreen');
 const { requestQuit } = require('./modules/quit-confirmation');
 const { classifyNavigation } = require('./modules/navigation-policy');
@@ -83,6 +84,15 @@ async function prepareToQuit() {
   await Promise.all(Array.from(records.values(), (record) => record.session?.stop()));
 }
 
+// Before an update installs, hide the CARTA windows (the installer bridge
+// window stays) and stop every backend.
+async function prepareToInstall() {
+  for (const record of records.values()) {
+    if (!record.window.isDestroyed()) record.window.hide();
+  }
+  await prepareToQuit();
+}
+
 // prepareToQuit() stops every backend and marks the app as quitting. If the
 // update installer then fails to take over, undo that so windows can close
 // and quit normally, and restart the backends the windows lost.
@@ -92,6 +102,7 @@ function recoverFromFailedInstall() {
   for (const record of records.values()) {
     if (record.closing || record.window.isDestroyed()) continue;
     record.session = undefined;
+    record.window.show();
     void record.window.loadFile(path.join(__dirname, 'ui', 'loading.html')).then(() => launchRecord(record));
   }
 }
@@ -503,16 +514,18 @@ if (!hasSingleInstanceLock) {
     updateManager = new UpdateManager({
       appVersion: app.getVersion(),
       autoUpdater,
-      beforeInstall: prepareToQuit,
+      beforeInstall: prepareToInstall,
       onInstallFailed: recoverFromFailedInstall,
       createCancellationToken: () => new CancellationToken(),
       dialog,
       downloadOnly: process.env.CARTA_UPDATE_TEST_DOWNLOAD_ONLY === '1',
       feedUrl: process.env.CARTA_UPDATE_URL,
       getParentWindow,
+      installerBridge: createInstallerBridge({ BrowserWindow }),
       isPackaged: app.isPackaged,
       logger,
       progress: createUpdateProgress({ BrowserWindow, getParentWindow }),
+      quit: () => app.quit(),
       stateStore: createUpdateStateStore(app.getPath('userData')),
     });
     installMenu();
