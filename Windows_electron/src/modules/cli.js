@@ -1,5 +1,6 @@
 'use strict';
 
+const nodePath = require('node:path');
 const { AppError } = require('./app-error');
 
 const DESKTOP_FLAGS = new Set(['--inspect']);
@@ -61,4 +62,15 @@ function parseDesktopArguments(argv, { isPackaged = false } = {}) {
   return result;
 }
 
-module.exports = { parseDesktopArguments };
+// Relative Windows paths must resolve against the directory of the process
+// that received them. A second instance forwards its own working directory,
+// which differs from the primary instance's cwd.
+function resolveRequestFiles(files, workingDirectory) {
+  if (!workingDirectory) return files;
+  return files.map((file) => {
+    if (/^[a-z]:[\\/]/iu.test(file) || file.startsWith('/') || file.startsWith('\\')) return file;
+    return nodePath.win32.resolve(workingDirectory, file);
+  });
+}
+
+module.exports = { parseDesktopArguments, resolveRequestFiles };

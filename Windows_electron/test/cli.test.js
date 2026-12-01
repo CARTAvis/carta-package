@@ -35,3 +35,21 @@ test('preserves absolute POSIX paths for the Path Gateway', () => {
   const result = parseDesktopArguments(['CARTA.exe', '/mnt/d/cube.fits'], { isPackaged: true });
   assert.deepEqual(result.files, ['/mnt/d/cube.fits']);
 });
+
+test('resolves relative files against the requesting process directory', () => {
+  const { resolveRequestFiles } = require('../src/modules/cli');
+  const unc = String.raw`\\wsl.localhost\Ubuntu\y.fits`;
+  assert.deepEqual(
+    resolveRequestFiles(
+      ['cube.fits', String.raw`..\other\a.fits`, String.raw`D:\abs.fits`, '/mnt/c/x.fits', unc],
+      String.raw`E:\data\run1`,
+    ),
+    [
+      String.raw`E:\data\run1\cube.fits`,
+      String.raw`E:\data\other\a.fits`,
+      String.raw`D:\abs.fits`,
+      '/mnt/c/x.fits',
+      unc,
+    ],
+  );
+});

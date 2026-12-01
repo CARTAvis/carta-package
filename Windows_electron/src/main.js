@@ -13,7 +13,7 @@ const {
   shell,
 } = require('electron');
 const { BackendSession } = require('./modules/backend-session');
-const { parseDesktopArguments } = require('./modules/cli');
+const { parseDesktopArguments, resolveRequestFiles } = require('./modules/cli');
 const { appendFiles } = require('./modules/frontend-adapter');
 const { buildFrontendUrl } = require('./modules/frontend-url');
 const { createLogger } = require('./modules/logger');
@@ -24,6 +24,7 @@ const { createUpdateStateStore, UpdateManager } = require('./modules/update-mana
 const { createUpdateProgress } = require('./modules/update-progress');
 const { installFullscreenEscape, toggleFullscreen } = require('./modules/fullscreen');
 const { requestQuit } = require('./modules/quit-confirmation');
+const { classifyNavigation } = require('./modules/navigation-policy');
 
 const records = new Map();
 const runtimeCache = new Map();
@@ -54,8 +55,14 @@ function sendStatus(record, phase, title, message, code = '') {
   if (!record.window.isDestroyed()) record.window.webContents.send('carta:status', record.status);
 }
 
+function lastLines(text, maxLength = 4_000) {
+  const trimmed = String(text || '').trim();
+  return trimmed.length > maxLength ? `…${trimmed.slice(-maxLength)}` : trimmed;
+}
+
 function diagnosticText(record) {
   const error = record.error;
+  const backendOutput = lastLines(error?.details?.output);
   return [
     `CARTA Desktop ${app.getVersion()}`,
     `Electron ${process.versions.electron}`,
@@ -65,6 +72,7 @@ function diagnosticText(record) {
     `Error: ${error?.code || 'none'}`,
     `Message: ${error?.message || 'none'}`,
     `Desktop log: ${logger.logPath}`,
+    ...(backendOutput ? ['', 'Backend output:', backendOutput] : []),
   ].join('\n');
 }
 
@@ -73,6 +81,19 @@ async function prepareToQuit() {
   quitCleanupStarted = true;
   isQuitting = true;
   await Promise.all(Array.from(records.values(), (record) => record.session?.stop()));
+}
+
+// prepareToQuit() stops every backend and marks the app as quitting. If the
+// update installer then fails to take over, undo that so windows can close
+// and quit normally, and restart the backends the windows lost.
+function recoverFromFailedInstall() {
+  quitCleanupStarted = false;
+  isQuitting = false;
+  for (const record of records.values()) {
+    if (record.closing || record.window.isDestroyed()) continue;
+    record.session = undefined;
+    void record.window.loadFile(path.join(__dirname, 'ui', 'loading.html')).then(() => launchRecord(record));
+  }
 }
 
 async function prepareRuntime(distro) {
@@ -136,6 +157,7 @@ async function launchRecord(record) {
     record.session = undefined;
   }
 
+  let launchedSession;
   try {
     sendStatus(record, 'preflight', 'Checking WSL', 'Verifying Ubuntu, WSL 2, and the CARTA payload…');
     const runtime = await prepareRuntime(selectedDistro(record.request));
@@ -151,6 +173,7 @@ async function launchRecord(record) {
     const baseDirectory = wslFiles.length > 0
       ? path.posix.dirname(wslFiles[0])
       : await runtime.gateway.translate(os.homedir());
+    if (generation !== record.generation || record.window.isDestroyed()) return;
 
     sendStatus(record, 'backend', 'Starting backend', 'Waiting for the CARTA backend to accept connections…');
     const session = new BackendSession({
@@ -161,6 +184,7 @@ async function launchRecord(record) {
       wsl: runtime.wsl,
     });
     record.session = session;
+    launchedSession = session;
     session.on('exit', ({ code, signal }) => {
       if (
         record.session !== session ||
@@ -169,10 +193,11 @@ async function launchRecord(record) {
         record.status?.phase !== 'ready' ||
         record.window.isDestroyed()
       ) return;
+      const output = session.recentOutput();
       record.error = new AppError('BACKEND_EXITED', 'The CARTA backend stopped unexpectedly.', {
-        details: { code, signal },
+        details: { code, output, signal },
       });
-      logger.error('backend.unexpected-exit', { code, signal });
+      logger.error('backend.unexpected-exit', { code, signal, backendOutput: lastLines(output) });
       void record.window.loadFile(path.join(__dirname, 'ui', 'loading.html')).then(() => {
         sendStatus(record, 'error', 'CARTA backend stopped', record.error.message, record.error.code);
       });
@@ -209,13 +234,18 @@ async function launchRecord(record) {
       setTimeout(() => app.quit(), smokeQuitDelay);
     }
   } catch (error) {
-    if (generation !== record.generation || record.window.isDestroyed()) return;
-    if (record.session) {
-      await record.session.stop();
-      record.session = undefined;
+    // Stop this launch's backend even when the window closed or a retry
+    // superseded it; otherwise a half-started backend would be orphaned.
+    if (launchedSession) {
+      await launchedSession.stop();
+      if (record.session === launchedSession) record.session = undefined;
     }
+    if (generation !== record.generation || record.window.isDestroyed()) return;
     record.error = asAppError(error);
-    logger.error('window.launch-failed', { code: record.error.code });
+    logger.error('window.launch-failed', {
+      code: record.error.code,
+      backendOutput: lastLines(record.error.details?.output),
+    });
     sendStatus(
       record,
       'error',
@@ -254,6 +284,38 @@ async function openFilesInRecord(record, nativePaths) {
   reportRejectedPaths(record, translated.rejected);
 }
 
+function allowedLocalDirectories() {
+  return [
+    path.join(resourcePaths().bundle, 'share', 'carta', 'frontend'),
+    path.join(__dirname, 'ui'),
+  ];
+}
+
+function openExternally(url) {
+  void shell.openExternal(url).catch((error) => {
+    logger.warn('navigation.open-external-failed', { message: error.message });
+  });
+}
+
+// CARTA frontend popouts (popout.html) stay in Electron; web links open in the
+// user's browser; anything else is refused. Applied to popouts as well.
+function installNavigationPolicy(window) {
+  const contents = window.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    const decision = classifyNavigation(url, allowedLocalDirectories());
+    if (decision === 'allow') return { action: 'allow' };
+    if (decision === 'external') openExternally(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    const decision = classifyNavigation(url, allowedLocalDirectories());
+    if (decision === 'allow') return;
+    event.preventDefault();
+    if (decision === 'external') openExternally(url);
+  });
+  contents.on('did-create-window', (child) => installNavigationPolicy(child));
+}
+
 function createCartaWindow(request) {
   const window = new BrowserWindow({
     width: 1440,
@@ -290,11 +352,18 @@ function createCartaWindow(request) {
     if (record.closing || isQuitting) return;
     event.preventDefault();
     record.closing = true;
-    void record.session?.stop().finally(() => {
+    // Invalidate any launch still in flight so it stops instead of starting
+    // a backend for a window that is going away.
+    record.generation += 1;
+    void Promise.resolve(record.session?.stop()).finally(() => {
       if (!window.isDestroyed()) window.destroy();
     });
   });
-  window.on('closed', () => records.delete(webContentsId));
+  window.on('closed', () => {
+    records.delete(webContentsId);
+    void record.session?.stop();
+  });
+  installNavigationPolicy(window);
 
   if (request.inspect) window.webContents.openDevTools({ mode: 'detach' });
   void window.loadFile(path.join(__dirname, 'ui', 'loading.html')).then(() => launchRecord(record));
@@ -405,13 +474,22 @@ try {
   initialRequest = { backendArgs: [], files: [], inspect: false };
 }
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
+// Forward the launching process's own argv and cwd: the argv Electron passes to
+// 'second-instance' can carry Chromium switches, and relative file arguments
+// must resolve against the directory the user launched from.
+const hasSingleInstanceLock = app.requestSingleInstanceLock({
+  argv: process.argv,
+  cwd: process.cwd(),
+});
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, workingDirectory, additionalData) => {
     try {
-      const request = parseDesktopArguments(argv, { isPackaged: app.isPackaged });
+      const forwardedArgv = Array.isArray(additionalData?.argv) ? additionalData.argv : argv;
+      const forwardedCwd = typeof additionalData?.cwd === 'string' ? additionalData.cwd : workingDirectory;
+      const request = parseDesktopArguments(forwardedArgv, { isPackaged: app.isPackaged });
+      request.files = resolveRequestFiles(request.files, forwardedCwd);
       createCartaWindow(request);
     } catch (error) {
       void dialog.showErrorBox('CARTA could not open the request', asAppError(error).message);
@@ -426,6 +504,7 @@ if (!hasSingleInstanceLock) {
       appVersion: app.getVersion(),
       autoUpdater,
       beforeInstall: prepareToQuit,
+      onInstallFailed: recoverFromFailedInstall,
       createCancellationToken: () => new CancellationToken(),
       dialog,
       downloadOnly: process.env.CARTA_UPDATE_TEST_DOWNLOAD_ONLY === '1',

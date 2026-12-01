@@ -44,3 +44,23 @@ test('translateMany keeps valid files and reports invalid files', async () => {
   assert.deepEqual(result.accepted.map((entry) => entry.wslPath), ['/mnt/c/valid.fits']);
   assert.equal(result.rejected[0].code, 'PATH_NOT_FOUND');
 });
+
+test('translateMany bounds concurrent WSL calls and preserves input order', async () => {
+  let active = 0;
+  let peak = 0;
+  const wsl = {
+    ...fakeWsl(),
+    windowsToWslPath: async (candidate) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      active -= 1;
+      return fakeWsl().windowsToWslPath(candidate);
+    },
+  };
+  const gateway = new PathGateway({ wsl });
+  const inputs = Array.from({ length: 40 }, (_, index) => String.raw`C:\data\${index}.fits`);
+  const result = await gateway.translateMany(inputs, { concurrency: 4 });
+  assert.ok(peak <= 4, `peak concurrency was ${peak}`);
+  assert.deepEqual(result.accepted.map((entry) => entry.input), inputs);
+});

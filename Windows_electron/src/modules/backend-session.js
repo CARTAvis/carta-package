@@ -96,6 +96,13 @@ class BackendSession extends EventEmitter {
     this.backendProcessGroupId = undefined;
     this.port = undefined;
     this.stopPromise = undefined;
+    this.outputTail = '';
+  }
+
+  // The last few KB of launcher/backend output, with the session token removed,
+  // for logs and user-copied diagnostics.
+  recentOutput() {
+    return this.outputTail.replaceAll(this.authToken, '[REDACTED]');
   }
 
   async start({ backendArgs = [], baseDirectory }) {
@@ -126,7 +133,6 @@ class BackendSession extends EventEmitter {
 
     return new Promise((resolve, reject) => {
       let settled = false;
-      let outputTail = '';
       let readinessStarted = false;
       const startupTimer = setTimeout(() => {
         finishReject(new AppError('BACKEND_START_TIMEOUT', 'Timed out while starting CARTA backend.'));
@@ -157,16 +163,16 @@ class BackendSession extends EventEmitter {
       };
       const inspectOutput = (chunk) => {
         const text = chunk.toString('utf8');
-        outputTail = `${outputTail}${text}`.slice(-8_192);
-        const groupMatch = outputTail.match(PROCESS_GROUP_PATTERN);
+        this.outputTail = `${this.outputTail}${text}`.slice(-8_192);
+        const groupMatch = this.outputTail.match(PROCESS_GROUP_PATTERN);
         if (!this.backendProcessGroupId && groupMatch) {
           const processGroupId = Number(groupMatch[1]);
           if (Number.isSafeInteger(processGroupId) && processGroupId > 1) {
             this.backendProcessGroupId = processGroupId;
           }
         }
-        const portMatch = outputTail.match(URL_PORT_PATTERN);
-        if (portMatch) this.port = Number(portMatch[1]);
+        const portMatch = this.outputTail.match(URL_PORT_PATTERN);
+        if (portMatch && !this.port) this.port = Number(portMatch[1]);
         maybeReady();
       };
       const onError = (error) => {
@@ -181,7 +187,7 @@ class BackendSession extends EventEmitter {
           finishReject(new AppError('BACKEND_EXITED_EARLY', 'CARTA backend exited before it became ready.', {
             details: {
               code,
-              output: outputTail.replaceAll(this.authToken, '[REDACTED]'),
+              output: this.recentOutput(),
               signal,
             },
           }));

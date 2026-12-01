@@ -257,6 +257,30 @@ test('updater logs redact user profiles and URL tokens', () => {
   assert.match(message, /token=\[REDACTED\]/u);
 });
 
+test('a cancelled download does not swallow the next manual check error', async () => {
+  const { manager, messages, progress, updater } = fixture({ responses: [0, 1] });
+  manager.start();
+  await manager.onUpdateAvailable({ version: '6.0.1' });
+  progress.callbacks.onCancel();
+  await new Promise((resolve) => setImmediate(resolve));
+  updater.checkForUpdates = async () => { throw new Error('offline'); };
+  await manager.check({ manual: true });
+  assert.equal(messages.at(-1).title, 'Update check failed');
+});
+
+test('a failed install restores the app before reporting the failure', async () => {
+  let recovered = false;
+  const { manager, messages, updater } = fixture({
+    onInstallFailed: () => { recovered = true; },
+    responses: [0],
+  });
+  updater.quitAndInstall = () => { throw new Error('installer missing'); };
+  manager.start();
+  await manager.onUpdateDownloaded({ version: '6.0.1' });
+  assert.equal(recovered, true);
+  assert.equal(messages.at(-1).title, 'CARTA update failed');
+});
+
 test('a download failure after the progress window closed is shown in a dialog', async () => {
   const { manager, messages, progress } = fixture();
   manager.start();

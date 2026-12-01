@@ -111,6 +111,7 @@ class UpdateManager {
     initialCheckDelayMs = DEFAULT_INITIAL_CHECK_DELAY_MS,
     isPackaged,
     logger,
+    onInstallFailed = () => {},
     progress = createNoopProgress(),
     clearTimeout = globalThis.clearTimeout,
     scheduleTimeout = setTimeout,
@@ -134,6 +135,7 @@ class UpdateManager {
     this.initialCheckDelayMs = initialCheckDelayMs;
     this.isPackaged = isPackaged;
     this.logger = logger;
+    this.onInstallFailed = onInstallFailed;
     this.progress = progress;
     this.clearTimeout = clearTimeout;
     this.scheduleTimeout = scheduleTimeout;
@@ -223,6 +225,10 @@ class UpdateManager {
       this.manualCheck = true;
     }
     if (this.downloadInProgress || this.readyDialogOpen) return undefined;
+    // electron-updater does not emit 'error' for a cancelled download, so a
+    // cancellation flag left from an earlier download must not swallow the
+    // errors of this check.
+    this.cancelRequested = false;
 
     try {
       return await this.autoUpdater.checkForUpdates();
@@ -331,7 +337,9 @@ class UpdateManager {
     this.cancellationToken = undefined;
     this.progress.close();
     this.logger.info('updater.download-cancelled');
-    if (this.pendingUpdateInfo) void this.onUpdateAvailable(this.pendingUpdateInfo);
+    if (this.pendingUpdateInfo) {
+      void this.onUpdateAvailable(this.pendingUpdateInfo).catch((error) => this.onUnexpectedError(error));
+    }
   }
 
   retryDownload() {
@@ -394,6 +402,14 @@ class UpdateManager {
         await this.beforeInstall();
         this.autoUpdater.quitAndInstall(false, true);
       } catch (error) {
+        this.logger.error('updater.install-failed', {
+          message: error instanceof Error ? error.message : String(error),
+        });
+        try {
+          this.onInstallFailed();
+        } catch (recoveryError) {
+          void this.onUnexpectedError(recoveryError);
+        }
         await this.showMessage({
           type: 'error',
           title: 'CARTA update failed',

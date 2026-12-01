@@ -99,3 +99,38 @@ test('keeps the first launcher-owned process group when later output repeats the
 
   assert.deepEqual(killCalls[0][1], ['-TERM', '--', '-4242']);
 });
+
+test('keeps the first announced port and exposes redacted output for diagnostics', async () => {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = () => {};
+  let session;
+  const spawnProcess = () => {
+    process.nextTick(() => {
+      child.stdout.write(`token ${session.authToken}\n`);
+      child.stdout.write('CARTA_BACKEND_PID=77\nhttp://127.0.0.1:50001/\nsee http://example.org:9999/\n');
+    });
+    return child;
+  };
+  let probed;
+  session = new BackendSession({
+    bundlePath: '/b',
+    distro: 'Ubuntu',
+    launcherPath: '/l',
+    spawnProcess,
+    waitUntilReady: async (url) => { probed = url; },
+    wsl: { exec: async () => {} },
+  });
+  const connection = await session.start({ baseDirectory: '/home' });
+  child.stdout.write('later http://127.0.0.1:60000/\n');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(connection.port, 50001);
+  assert.equal(session.port, 50001);
+  assert.equal(probed, 'http://127.0.0.1:50001/');
+  assert.equal(session.recentOutput().includes(session.authToken), false);
+  assert.match(session.recentOutput(), /\[REDACTED\]/u);
+});

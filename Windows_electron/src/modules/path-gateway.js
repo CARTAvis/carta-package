@@ -6,6 +6,7 @@ const { AppError, asAppError } = require('./app-error');
 const WSL_UNC_PATTERN = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(?:\\(.*))?$/iu;
 const GENERIC_UNC_PATTERN = /^\\\\/u;
 const WINDOWS_DRIVE_PATTERN = /^[a-z]:[\\/]/iu;
+const DEFAULT_CONCURRENCY = 8;
 
 class PathGateway {
   constructor({ wsl, resolveWindowsPath = nodePath.resolve } = {}) {
@@ -54,8 +55,8 @@ class PathGateway {
     return wslPath;
   }
 
-  async translateMany(inputs, options = {}) {
-    const translated = await Promise.all(inputs.map(async (input) => {
+  async translateMany(inputs, { concurrency = DEFAULT_CONCURRENCY, ...options } = {}) {
+    const translateOne = async (input) => {
       try {
         return { accepted: { input, wslPath: await this.translate(input, options) } };
       } catch (error) {
@@ -68,7 +69,21 @@ class PathGateway {
           },
         };
       }
-    }));
+    };
+
+    // Each translation spawns wsl.exe; bound the fan-out so a large drop does
+    // not start hundreds of processes and trip the per-command timeout.
+    const translated = new Array(inputs.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < inputs.length) {
+        const index = next;
+        next += 1;
+        translated[index] = await translateOne(inputs[index]);
+      }
+    };
+    const workerCount = Math.max(1, Math.min(concurrency, inputs.length));
+    await Promise.all(Array.from({ length: workerCount }, worker));
 
     return {
       accepted: translated.flatMap((entry) => entry.accepted ? [entry.accepted] : []),
