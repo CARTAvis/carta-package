@@ -66,11 +66,15 @@ npm run dist
 Get-FileHash .\dist\CARTA-*-Windows-x64.exe -Algorithm SHA256
 ```
 
-`npm run dist` runs the syntax check, the unit tests and the payload structure
-and backend version checks before packaging. On a machine with Smart App Control enforced,
-electron-builder can fail while running the freshly built uninstaller; run
-`npx electron-builder --win nsis --x64 --publish never` again. Confirm the
-installer is about 230 MB; a file of a few hundred KB is a failed build.
+`npm run dist` runs the syntax check, the unit tests and the payload
+structure and backend version checks before packaging. Confirm the installer
+is about 230 MB; a file of a few hundred KB is a failed build.
+
+On a machine with Smart App Control enforced, electron-builder fails with
+`spawn UNKNOWN` while it runs the freshly built, unsigned installer to extract
+the uninstaller. A retry sometimes works and sometimes fails every time (it did
+on 2026-12-02). Build the release on a machine without Smart App Control
+enforced, such as a CI runner.
 
 ### Test in a clean VM
 
@@ -100,9 +104,11 @@ appears in a fresh VM while Windows checks it.
 | Per-user ("Only me") install, first launch | Passed 2026-12-02 |
 | Update download, "Starting the CARTA installer" window, installer handoff, relaunch with `--updated`, no leftover `carta_backend` | Passed 2026-12-02 |
 | Install path with a space (`C:\CARTA Test Dir\`) | Passed 2026-12-02 |
-| Measures data found when the path has a space (casacore `Observatories` table) | Passed in WSL 2026-12-02; not yet with a rebuilt installer |
+| Measures data found when the path has a space: open a spectral cube, then check `~/.carta/log/carta.log` for "Observatories cannot be found" | Passed 2026-12-02 |
 | Double-click a `.fits` file, a second file opens a new window, drag-and-drop, Chinese folder names | Passed 2026-12-02 |
-| Update with **Later**, then quit: installed on exit | Not run |
+| Update with **Later**, then quit: installed on exit | Passed 2026-12-02 |
+| Desktop `"version"` ahead of `"cartaBackendVersion"` (6.0.1 with backend 6.0.0) starts after updating | Passed 2026-12-02 |
+| **Quit CARTA** exits the process, with one window and with two windows (confirmation dialog); `desktop.log` ends with `app.quit` | Passed 2026-12-02 |
 | "Anyone who uses this computer" install, then update (UAC) | Not run |
 | Uninstall removes files, the `.fits` association and backends | Not run |
 | No WSL / no Ubuntu: error page names `wsl --install -d Ubuntu` | Not run (needs a checkpoint before WSL is installed) |
@@ -110,6 +116,16 @@ appears in a fresh VM while Windows checks it.
 | Download through a browser: SmartScreen prompt, for the user guide | Not run |
 
 Repeat the whole table with the exact installer that will be published.
+
+**Fixed 2026-12-02: Quit CARTA could leave the process running.** The CARTA
+frontend sometimes registers a `beforeunload` handler (after the user has
+clicked in the page). During a quit, Electron honoured it and cancelled the
+quit after the backends had already stopped, so the windows closed but the
+process stayed; later launches opened windows in it and ignored new
+environment variables. CARTA now ignores `beforeunload` while quitting and
+finishes the quit when the last window closes. `desktop.log` records each quit
+step (`app.before-quit`, `window.unload-prevented`, `app.will-quit`,
+`app.quit`); if a quit ever stalls again, those lines show where.
 
 ## Publishing
 
