@@ -25,7 +25,26 @@ if [ ! -x "$backend_path" ]; then
 fi
 
 export CARTA_AUTH_TOKEN
-export CASAPATH="../../../../../$bundle_path/etc linux"
+
+# BEGIN casapath
+# casacore reads CASAPATH as "<root> <arch>" split on whitespace, so a root
+# containing a space (CARTA installed under a Windows user name with a space)
+# loses the measures data in etc/data. Point it through a space-free symlink
+# instead, named after the bundle path so different installs do not collide.
+# If the link cannot be made, keep the original path: CARTA still runs.
+casa_root="$bundle_path/etc"
+case "$casa_root" in
+  *[[:space:]]*)
+    link_dir="${XDG_CACHE_HOME:-$HOME/.cache}/carta-desktop"
+    link="$link_dir/casapath-$(printf '%s' "$casa_root" | cksum | cut -d ' ' -f 1)"
+    if [ "$(readlink "$link" 2>/dev/null || true)" = "$casa_root" ] ||
+      { mkdir -p "$link_dir" && ln -sfn "$casa_root" "$link"; } 2>/dev/null; then
+      casa_root=$link
+    fi
+    ;;
+esac
+export CASAPATH="../../../../../$casa_root linux"
+# END casapath
 export LD_LIBRARY_PATH="$bundle_path/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export NO_AT_BRIDGE=1
 export GTK_MODULES=""
