@@ -23,7 +23,7 @@ carta/
   share/carta/frontend/index.html
 ```
 
-`npm run dist` checks this structure before packaging it as an Electron `extraResource`.
+`package.json` records the payload's backend version as `"cartaBackendVersion"`, separately from the desktop `"version"`. `npm run dist` checks this structure and runs `carta_backend --version` in WSL before packaging the payload as an Electron `extraResource`; the build stops if the reported version differs. An installed app makes the same check at startup and reports `BACKEND_VERSION_MISMATCH` if the installation was damaged.
 
 ## Development
 

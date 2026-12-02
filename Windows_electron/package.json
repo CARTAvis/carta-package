@@ -1,6 +1,7 @@
 {
   "name": "carta-windows-electron",
   "version": "6.0.0",
+  "cartaBackendVersion": "6.0.0",
   "description": "CARTA Desktop for Windows, backed by CARTA running in WSL 2",
   "productName": "CARTA",
   "main": "src/main.js",

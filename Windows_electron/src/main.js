@@ -19,6 +19,7 @@ const { buildFrontendUrl } = require('./modules/frontend-url');
 const { createLogger } = require('./modules/logger');
 const { PathGateway } = require('./modules/path-gateway');
 const { AppError, asAppError } = require('./modules/app-error');
+const { assertBackendVersion, bundledBackendVersion } = require('./modules/backend-version');
 const { WslGateway } = require('./modules/wsl-gateway');
 const { createUpdateStateStore, UpdateManager } = require('./modules/update-manager');
 const { createUpdateProgress } = require('./modules/update-progress');
@@ -26,6 +27,8 @@ const { createInstallerBridge } = require('./modules/installer-bridge');
 const { installFullscreenEscape, toggleFullscreen } = require('./modules/fullscreen');
 const { requestQuit } = require('./modules/quit-confirmation');
 const { classifyNavigation } = require('./modules/navigation-policy');
+
+const BACKEND_VERSION = bundledBackendVersion(require('../package.json'));
 
 const records = new Map();
 const runtimeCache = new Map();
@@ -66,6 +69,7 @@ function diagnosticText(record) {
   const backendOutput = lastLines(error?.details?.output);
   return [
     `CARTA Desktop ${app.getVersion()}`,
+    `CARTA backend ${BACKEND_VERSION}`,
     `Electron ${process.versions.electron}`,
     `Windows ${os.release()} (${process.arch})`,
     `WSL distro: ${selectedDistro(record.request)}`,
@@ -128,12 +132,7 @@ async function prepareRuntime(distro) {
       backendPath,
       '--version',
     ], { timeoutMs: 30_000 })).stdout;
-    if (version !== app.getVersion()) {
-      throw new AppError(
-        'BACKEND_VERSION_MISMATCH',
-        `CARTA Desktop ${app.getVersion()} requires backend ${app.getVersion()}, but found ${version}.`,
-      );
-    }
+    assertBackendVersion(version, BACKEND_VERSION);
     logger.info('runtime.ready', { distro: environment.distro, version });
     return { bundlePath, gateway, launcherPath, wsl };
   })().catch((error) => {
