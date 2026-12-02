@@ -1,6 +1,6 @@
 {
-  "name": "CARTA-v6.0.1",
-  "version": "v6.0.1",
+  "name": "CARTA",
+  "version": "6.0.1",
   "description": "2026 CARTA Desktop",
   "main": "main.js",
   "scripts": {
@@ -20,12 +20,12 @@
     "@electron/notarize": "^3.1.2",
     "electron-builder-notarize": "1.5.2",
     "electron": "45.5.0",
-    "electron-builder": "^26.18.1",
-    "electron-updater": "^6.8.11"
+    "electron-builder": "^26.18.1"
   },
   "dependencies": {
     "@electron/universal": "3.0.6",
     "electron-context-menu": "^4.1.2",
+    "electron-updater": "^6.8.11",
     "electron-window-state": "^5.0.3",
     "electron-window-state-manager": "^0.3.2",
     "express": "^5.3.0",
@@ -36,6 +36,7 @@
   },
   "build": {
     "appId": "cartavis.org",
+    "afterPack": "./build/verify-updater.cjs",
     "afterSign": "electron-builder-notarize",
     "mac": {
       "notarize": true,
