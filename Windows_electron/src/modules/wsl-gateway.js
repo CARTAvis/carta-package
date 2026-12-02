@@ -25,6 +25,16 @@ function parseDistroNames(output) {
     .filter(Boolean);
 }
 
+// With the WSL platform installed but no distro, `wsl --list` prints a
+// localized "no installed distributions" notice instead of names. The notice
+// always quotes the `wsl.exe --list --online` command, whatever the language,
+// so match that (and the error code some versions add) rather than the prose.
+// WSL's "not installed" stub quotes only `wsl.exe --install`, so it is not
+// mistaken for this.
+function reportsNoDistros(output) {
+  return /--list\s+--online|WSL_E_DEFAULT_DISTRO_NOT_FOUND/iu.test(decodeWslOutput(output));
+}
+
 function parseDistroVersion(output, distro) {
   const target = distro.toLocaleLowerCase();
   const line = decodeWslOutput(output)
@@ -61,6 +71,7 @@ class WslGateway {
         details: {
           exitCode: error.code,
           stderr: decodeWslOutput(error.stderr).trim(),
+          stdout: decodeWslOutput(error.stdout).trim(),
         },
       });
     }
@@ -70,16 +81,34 @@ class WslGateway {
     return this.runWsl(['--distribution', this.distro, '--exec', command, ...args], options);
   }
 
+  // Lists installed distros; an installed platform with no distro yields [].
+  async listDistros() {
+    let result;
+    try {
+      result = await this.runWsl(['--list', '--quiet'], {
+        failureMessage: 'WSL 2 is not installed. Open PowerShell, run '
+          + `"wsl --install -d ${this.distro}", restart Windows if asked, then select Retry.`,
+      });
+    } catch (error) {
+      // Some WSL versions exit non-zero when there are no distros.
+      const { stdout = '', stderr = '' } = error.details || {};
+      if (reportsNoDistros(`${stdout}\n${stderr}`)) return [];
+      throw error;
+    }
+    if (reportsNoDistros(`${result.stdout}\n${result.stderr}`)) return [];
+    return parseDistroNames(result.stdout);
+  }
+
   async preflight() {
-    const quiet = await this.runWsl(['--list', '--quiet'], {
-      failureMessage: 'WSL is unavailable. Install WSL 2 and Ubuntu before starting CARTA.',
-    });
-    const distros = parseDistroNames(quiet.stdout);
+    const distros = await this.listDistros();
     const selected = distros.find((name) => name.toLocaleLowerCase() === this.distro.toLocaleLowerCase());
     if (!selected) {
-      throw new AppError('WSL_DISTRO_NOT_FOUND', `WSL distro "${this.distro}" is not installed.`, {
-        details: { installedDistros: distros },
-      });
+      throw new AppError(
+        'WSL_DISTRO_NOT_FOUND',
+        `${this.distro} is not installed in WSL. Open PowerShell, run "wsl --install -d ${this.distro}", `
+          + 'finish its first-run setup, then select Retry.',
+        { details: { installedDistros: distros } },
+      );
     }
 
     const verbose = await this.runWsl(['--list', '--verbose'], {
@@ -87,9 +116,12 @@ class WslGateway {
     });
     const version = parseDistroVersion(verbose.stdout, selected);
     if (version !== 2) {
-      throw new AppError('WSL_VERSION_UNSUPPORTED', `WSL distro "${selected}" must use WSL 2.`, {
-        details: { version },
-      });
+      throw new AppError(
+        'WSL_VERSION_UNSUPPORTED',
+        `${selected} does not use WSL 2, which CARTA needs. Open PowerShell, run `
+          + `"wsl --set-version ${selected} 2", then select Retry.`,
+        { details: { version } },
+      );
     }
 
     const architecture = (await this.exec('uname', ['-m'])).stdout;
