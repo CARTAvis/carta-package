@@ -38,6 +38,7 @@ setsid "$backend_path" "$base_directory" \
   --no_browser \
   --initial_timeout=30 \
   --exit_timeout=5 \
+  --enable_scripting \
   "$@" &
 backend_pid=$!
 

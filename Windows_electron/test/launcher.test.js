@@ -12,3 +12,10 @@ test('launcher uses a relative CASAPATH rooted like the packaged macOS launcher'
   assert.match(launcher, /export CASAPATH="\.\.\/\.\.\/\.\.\/\.\.\/\.\.\/\$bundle_path\/etc linux"/u);
   assert.doesNotMatch(launcher, /export CASAPATH="\$bundle_path\/etc linux"/u);
 });
+
+test('launcher enables the scripting interface before user backend arguments', () => {
+  // Later options win, so a user can still pass -- --enable_scripting=false.
+  const scripting = launcher.indexOf('--enable_scripting');
+  assert.ok(scripting > 0, 'launcher should pass --enable_scripting');
+  assert.ok(scripting < launcher.indexOf('"$@" &'));
+});
