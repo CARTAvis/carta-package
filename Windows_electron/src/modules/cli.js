@@ -4,6 +4,10 @@ const nodePath = require('node:path');
 const { AppError } = require('./app-error');
 
 const DESKTOP_FLAGS = new Set(['--inspect']);
+// The NSIS installer relaunches CARTA with --updated after an update
+// (app-builder-lib templates/nsis/common.nsh, StartApp). It carries no
+// meaning for CARTA, so accept and ignore it.
+const IGNORED_FLAGS = new Set(['--updated']);
 
 function parseDesktopArguments(argv, { isPackaged = false } = {}) {
   const args = argv.slice(isPackaged ? 1 : 2);
@@ -26,6 +30,8 @@ function parseDesktopArguments(argv, { isPackaged = false } = {}) {
       backendMode = true;
       continue;
     }
+
+    if (IGNORED_FLAGS.has(argument)) continue;
 
     if (DESKTOP_FLAGS.has(argument)) {
       result.inspect = true;

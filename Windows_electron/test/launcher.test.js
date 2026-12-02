@@ -19,3 +19,9 @@ test('launcher enables the scripting interface before user backend arguments', (
   assert.ok(scripting > 0, 'launcher should pass --enable_scripting');
   assert.ok(scripting < launcher.indexOf('"$@" &'));
 });
+
+test('launcher keeps LF line endings and Git is told to keep them', () => {
+  assert.doesNotMatch(launcher, /\r/u, 'CRLF breaks /bin/sh in WSL');
+  const attributes = fs.readFileSync(path.join(__dirname, '..', '.gitattributes'), 'utf8');
+  assert.match(attributes, /^\*\.sh\s+text\s+eol=lf$/mu);
+});

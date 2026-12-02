@@ -53,3 +53,10 @@ test('resolves relative files against the requesting process directory', () => {
     ],
   );
 });
+
+test('ignores the --updated flag the NSIS installer adds when it relaunches CARTA', () => {
+  const result = parseDesktopArguments(['C:\CARTA\CARTA.exe', '--updated'], { isPackaged: true });
+  assert.deepEqual(result, { backendArgs: [], files: [], inspect: false, wslDistro: undefined });
+  const withFile = parseDesktopArguments(['C:\CARTA\CARTA.exe', '--updated', 'D:\cube.fits'], { isPackaged: true });
+  assert.deepEqual(withFile.files, ['D:\cube.fits']);
+});

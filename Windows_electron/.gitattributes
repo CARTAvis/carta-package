@@ -1,0 +1,2 @@
+# The launcher runs under /bin/sh in WSL; CRLF line endings break it.
+*.sh text eol=lf
