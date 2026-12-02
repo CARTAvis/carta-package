@@ -34,6 +34,7 @@ const records = new Map();
 const runtimeCache = new Map();
 let isQuitting = false;
 let quitCleanupStarted = false;
+let quitCleanup;
 let logger;
 let updateManager;
 
@@ -81,11 +82,28 @@ function diagnosticText(record) {
   ].join('\n');
 }
 
-async function prepareToQuit() {
-  if (quitCleanupStarted) return;
-  quitCleanupStarted = true;
-  isQuitting = true;
-  await Promise.all(Array.from(records.values(), (record) => record.session?.stop()));
+// Every open BrowserWindow, so a quit that does not finish shows what is left.
+function openWindowsSummary() {
+  return BrowserWindow.getAllWindows().map((window) => ({
+    destroyed: window.isDestroyed(),
+    id: window.id,
+    title: window.isDestroyed() ? '' : window.getTitle(),
+    visible: !window.isDestroyed() && window.isVisible(),
+  }));
+}
+
+function logLifecycle(event, fields = {}) {
+  logger?.info(event, { cartaWindows: records.size, openWindows: openWindowsSummary(), ...fields });
+}
+
+// Stops every backend once; later calls share the same cleanup.
+function prepareToQuit() {
+  if (!quitCleanup) {
+    quitCleanupStarted = true;
+    isQuitting = true;
+    quitCleanup = Promise.all(Array.from(records.values(), (record) => record.session?.stop())).then(() => undefined);
+  }
+  return quitCleanup;
 }
 
 // Before an update installs, hide the CARTA windows (the installer bridge
@@ -102,6 +120,7 @@ async function prepareToInstall() {
 // and quit normally, and restart the backends the windows lost.
 function recoverFromFailedInstall() {
   quitCleanupStarted = false;
+  quitCleanup = undefined;
   isQuitting = false;
   for (const record of records.values()) {
     if (record.closing || record.window.isDestroyed()) continue;
@@ -358,6 +377,16 @@ function createCartaWindow(request) {
     if (record.status) sendStatus(record, record.status.phase, record.status.title, record.status.message, record.status.code);
   });
   window.once('ready-to-show', () => window.show());
+  // The CARTA frontend's telemetry service registers a beforeunload handler
+  // that calls preventDefault(). While CARTA is quitting, honouring it would
+  // make Electron cancel the quit after the backends are already stopped,
+  // leaving a process with no usable windows. A prompt such as "save the
+  // workspace?" belongs before requestQuit() starts the shutdown, while the
+  // backends still run, not in beforeunload.
+  window.webContents.on('will-prevent-unload', (event) => {
+    logLifecycle('window.unload-prevented', { id: window.id, ignored: isQuitting });
+    if (isQuitting) event.preventDefault();
+  });
   window.on('close', (event) => {
     if (record.closing || isQuitting) return;
     event.preventDefault();
@@ -372,6 +401,7 @@ function createCartaWindow(request) {
   window.on('closed', () => {
     records.delete(webContentsId);
     void record.session?.stop();
+    logLifecycle('window.closed');
   });
   installNavigationPolicy(window);
 
@@ -420,6 +450,7 @@ function installMenu() {
           label: `Quit ${name}`,
           accelerator: 'Ctrl+Q',
           click: () => {
+            logLifecycle('app.quit-requested');
             void requestQuit({
               app,
               dialog,
@@ -495,6 +526,7 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv, workingDirectory, additionalData) => {
+    logLifecycle('app.second-instance', { quitCleanupStarted });
     try {
       const forwardedArgv = Array.isArray(additionalData?.argv) ? additionalData.argv : argv;
       const forwardedCwd = typeof additionalData?.cwd === 'string' ? additionalData.cwd : workingDirectory;
@@ -508,6 +540,7 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(() => {
     logger = createLogger(path.join(app.getPath('userData'), 'logs'));
+    logger.info('app.started', { pid: process.pid, version: app.getVersion() });
     const { autoUpdater, CancellationToken } = require('electron-updater');
     const getParentWindow = () => BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     updateManager = new UpdateManager({
@@ -543,12 +576,23 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('before-quit', (event) => {
+    logLifecycle('app.before-quit', { quitCleanupStarted });
     if (quitCleanupStarted) return;
     event.preventDefault();
-    void prepareToQuit().finally(() => app.quit());
+    void prepareToQuit().finally(() => {
+      logLifecycle('app.quit-cleanup-done');
+      app.quit();
+    });
   });
 
   app.on('window-all-closed', () => {
+    logLifecycle('app.window-all-closed', { quitCleanupStarted });
+    // During a quit the last window can close after Electron has already
+    // given up on that quit attempt, so finish quitting once cleanup is done.
     if (!quitCleanupStarted) app.quit();
+    else void prepareToQuit().finally(() => app.quit());
   });
+
+  app.on('will-quit', () => logLifecycle('app.will-quit'));
+  app.on('quit', (_event, exitCode) => logger?.info('app.quit', { exitCode }));
 }
