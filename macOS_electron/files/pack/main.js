@@ -496,15 +496,13 @@ autoUpdater.on('update-available', (info) => {
   showUpdateDialog(info);
 });
 
-function normalizeVersion(version) {
-  return String(version || '').replace(/^v/i, '');
-}
+let updateCheckInProgress = false;
+let manualUpdateCheckRequested = false;
 
-autoUpdater.on('update-not-available', (info) => {
+autoUpdater.on('update-not-available', () => {
   console.log('Already up to date');
 
-  if (normalizeVersion(info && info.version) === normalizeVersion(app.getVersion())) {
-    console.log('Current CARTA version matches the latest release; suppressing up-to-date dialog.');
+  if (!manualUpdateCheckRequested) {
     return;
   }
 
@@ -768,7 +766,7 @@ if (process.platform === 'darwin') {
       {
         label: 'Check for Updates...',
         click() {
-          checkForUpdates()
+          checkForUpdates(true);
         }
       },
       { type: 'separator' },
@@ -934,11 +932,7 @@ app.on('ready', () => {
 
   createWindow();
   // Check for updates 0.1 seconds after launch
-  setTimeout(() => {
-    autoUpdater.checkForUpdates().catch(err => {
-      console.error('Auto update check failed:', err.message);
-    });
-  }, 100);
+  setTimeout(checkForUpdates, 100);
 });
 
 ipcMain.on('carta:open-dropped-files', (event, filePaths) => {
@@ -1037,6 +1031,18 @@ const createWindow = exports.createWindow = () => {
     }
   });
 
+  // Chromium may block multiple automatic downloads by default.
+  const session = newWindow.webContents.session;
+  if (!session.__cartaPermissionHandlerInstalled) {
+    session.__cartaPermissionHandlerInstalled = true;
+    session.setPermissionRequestHandler((webContents, permission, callback) => {
+      if (permission === 'multiple-automatic-downloads') {
+        return callback(true);
+      }
+      return callback(false);
+    });
+  }
+
   // Using the find-free-port-sync to find a free port for each carta-backend instance
   const backendPort = getPortSync();
 
@@ -1132,16 +1138,29 @@ function openNewCarta() {
 }
 
 // Check for updates function
-function checkForUpdates() {
-  setSkippedVersion(null);
-  clearRemindDate();
-  autoUpdater.checkForUpdates().catch(err => {
+async function checkForUpdates(manual = false) {
+  if (manual) {
+    manualUpdateCheckRequested = true;
+    setSkippedVersion(null);
+    clearRemindDate();
+  }
+  if (updateCheckInProgress) {
+    return;
+  }
+
+  updateCheckInProgress = true;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (err) {
     const errMsg = err.message || String(err);
     if (errMsg.includes('latest-mac.yml') || err.statusCode === 404 || err.status === 404) {
       console.log('Update metadata (latest-mac.yml) not found in release, skipping update check.');
       return;
     }
     console.error('Failed to check for updates:', err);
+    if (!manualUpdateCheckRequested) {
+      return;
+    }
     showMessageBoxWithTheme({
       title: 'Update Check Failed',
       message: 'Unable to check for updates',
@@ -1150,5 +1169,8 @@ function checkForUpdates() {
       width: 450,
       height: 180
     });
-  });
+  } finally {
+    updateCheckInProgress = false;
+    manualUpdateCheckRequested = false;
+  }
 }
