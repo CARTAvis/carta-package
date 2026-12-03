@@ -2,18 +2,18 @@
 %define debug_package %{nil}
 %undefine _disable_source_fetch
 
-%define frontend_version 6.0.0
+%define frontend_version 6.0.1
 
 Name:           carta-frontend
-Version:        6.0.0
+Version:        6.0.1
 Release:        1
 Summary:        carta-frontend as needed by carta
 License:        GPL-3+
 URL:            https://github.com/CARTAvis/carta-frontend
 Source0:        https://registry.npmjs.org/carta-frontend/-/carta-frontend-%{frontend_version}.tgz
 
-Obsoletes: carta-frontend <= 6.0.0
-Obsoletes: carta-frontend = 6.0.0~rc.0
+Obsoletes: carta-frontend <= 6.0.1
+Obsoletes: carta-frontend = 6.0.1~rc.0
 
 BuildArch: noarch
 
@@ -42,6 +42,9 @@ rm -rf $RPM_BUILD_ROOT
 %{_datadir}/carta/frontend
 
 %changelog
+* Wed Dec 02 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 6.0.1
+  - carta-frontend component v6.0.1 for the CARTA 6.0.1 release
+
 * Fri Jun 12 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 6.0.0
   - carta-frontend component v6.0.0 for the CARTA 6.0.0 release
 

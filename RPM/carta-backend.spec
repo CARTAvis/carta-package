@@ -4,7 +4,7 @@
 %define debug_package %{nil}
 
 Name:           carta-backend
-Version:        6.0.0
+Version:        6.0.1
 Release:        1
 Summary:        CARTA - Cube Analysis and Rendering Tool for Astronomy
 License:        GPL-3.0-only
@@ -14,8 +14,8 @@ BuildArch: %{_arch}
 
 %define cfitsio_prefix /opt/carta-cfitsio-v450-curl
 
-Obsoletes: carta-backend <= 6.0.0
-Obsoletes: carta-backend = 6.0.0~rc.0
+Obsoletes: carta-backend <= 6.0.1
+Obsoletes: carta-backend = 6.0.1~rc.0
 
 BuildRequires: git
 BuildRequires: blas-devel
@@ -154,6 +154,9 @@ fi
 %{_datadir}/icons/hicolor/symbolic/apps/cartaviewer.svg
 
 %changelog
+* Wed Dec 2 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 6.0.1
+  - carta-backend component for the CARTA 6.0.1 release
+
 * Fri Jun 12 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 6.0.0
   - carta-backend component for the CARTA 6.0.0 release
 

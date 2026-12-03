@@ -1,5 +1,5 @@
 Name:           carta
-Version:        6.0.0
+Version:        6.0.1
 Release:        1
 Summary:        CARTA - Cube Analysis and Rendering Tool for Astronomy
 License:        GPL-3.0-only
@@ -7,8 +7,8 @@ URL:            https://github.com/CARTAvis/carta-backend
 
 BuildArch: %{_arch}
 
-Obsoletes: carta <= 6.0.0
-Obsoletes: carta = 6.0.0~rc.0
+Obsoletes: carta <= 6.0.1
+Obsoletes: carta = 6.0.1~rc.0
 
 Requires: carta-backend
 Requires: carta-frontend
@@ -29,6 +29,9 @@ This package provides the release versions of the carta-backend and carta-fronte
 %files
 
 %changelog
+* Wed Dec 2 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 6.0.1
+  - Update backend v6.0.1 and frontend v6.0.1
+
 * Fri Jun 12 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 6.0.0
   - Update backend v6.0.0 and frontend v6.0.0
 

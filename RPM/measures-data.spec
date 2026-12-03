@@ -1,13 +1,13 @@
 %define debug_package %{nil}
 
 Name:           measures-data
-Version:        2026.6.12
+Version:        2026.12.03
 Release:        1%{?dist}
 Summary:        CASA ephemerides and geodetic data
 License:        GPL-3+
 URL:            ftp://ftp.astron.nl/outgoing/Measures/WSRT_Measures.ztar
 Source0:        WSRT_Measures.tar
-# Source0MD5:     bc4ce4d9b7a83d5c83ad0281a8a053f9
+# Source0MD5:     6d6ba3625e71f06411618de525ca9ae8
 
 BuildArch: noarch
 
@@ -33,6 +33,9 @@ rm -rf $RPM_BUILD_ROOT
 /usr/share/casacore/data/geodetic/
 
 %changelog
+* Wed Dec 02 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 2026.12.02
+- Download latest geodeditc and ephemerides direct from ftp.astron.nl
+
 * Fri Jun 12 2026 Po-Sheng Huang <posheng@asiaa.sinica.edu.tw> 2026.6.12
 - Download latest geodeditc and ephemerides direct from ftp.astron.nl
 
