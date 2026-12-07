@@ -1,6 +1,6 @@
 ---
 name: publish-docker
-description: Publish a new CARTA release Docker image (cartavis/carta:X.Y.Z, multi-arch amd64+arm64) to Docker Hub from docker/Dockerfile, test it, and move the `latest` tag. Use when asked to publish, release or push a CARTA Docker image for a version.
+description: Publish a new CARTA release Docker image (cartavis/carta:X.Y.Z, multi-arch amd64+arm64) to Docker Hub from docker/Dockerfile, test it, and move the `latest` and `beta` tags. Use when asked to publish, release or push a CARTA Docker image for a version.
 ---
 
 # Publish the CARTA Docker image
@@ -72,17 +72,20 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3002/   # expect 200
 Give the user the token URL to try the frontend. Remove the container when done:
 `docker rm -f carta-test`.
 
-## 5. Move `latest` to VER (ask the user first)
+## 5. Move `latest` and `beta` to VER (ask the user first)
 
 This changes what every user pulls by default. Get an explicit yes before running it.
 
+`beta` moves along with `latest`, so that anyone tracking `beta` gets the stable release until
+the next beta comes out.
+
 ```bash
-docker buildx imagetools create --tag cartavis/carta:latest cartavis/carta:VER
-docker buildx imagetools inspect cartavis/carta:latest | head -3   # digest must equal VER's
-docker buildx imagetools inspect cartavis/carta:VER | head -3
+docker buildx imagetools create --tag cartavis/carta:latest --tag cartavis/carta:beta cartavis/carta:VER
+for t in VER latest beta; do docker buildx imagetools inspect cartavis/carta:$t | grep -m1 Digest; done   # all three digests must match
 ```
 
-Skip this step for beta images; those use `docker/Dockerfile-beta` and the `beta` tag.
+This step applies to stable releases only. A beta release (`X.Y.Z-beta.N`) is built from
+`docker/Dockerfile-beta` and only moves `beta`, not `latest`.
 
 ## 6. Docs
 
