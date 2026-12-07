@@ -1,7 +1,7 @@
 const electron = require('electron');
 const { app, BrowserWindow, TouchBar, Menu, shell, dialog, ipcMain, powerMonitor } = electron;
 const { TouchBarLabel, TouchBarButton, TouchBarSpacer } = TouchBar;
-const { exec, spawn, execSync } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const path = require('path');
 const url = require('url');
 const fs = require('fs');
@@ -307,6 +307,9 @@ function closeProgressWindow() {
   try { app.dock.setProgressBar(-1); } catch (e) {}
 }
 
+// Seconds a backend may take to exit after SIGTERM before it is killed.
+const BACKEND_STOP_GRACE_SECONDS = 2;
+
 function cleanupBackendProcesses() {
   for (const win of windows) {
     cleanupWindowBackend(win);
@@ -320,16 +323,26 @@ function cleanupWindowBackend(win) {
 
   win.backendCleanupDone = true;
 
+  // SIGTERM lets the backend clean up before it exits. run.sh execs the backend, so this is the backend process.
+  const backend = win.backendProcess;
+  const running = backend && backend.exitCode === null && backend.signalCode === null;
   try {
-    if (win.backendProcess && !win.backendProcess.killed) {
-      win.backendProcess.kill('SIGKILL');
+    if (running) {
+      backend.kill('SIGTERM');
     }
   } catch (e) {}
 
   const port = win.backendPort;
-  if (port) {
-    // Fire-and-forget: never block the quit path waiting on pkill.
-    exec(`pkill -9 -f "carta_backend.*${port}"`, () => {});
+  if (running && port) {
+    // Kill the backend if it is still running after a grace period. The helper is detached, so the quit path never
+    // waits for it and it still runs after the app exits. It kills only while the backend's pid is alive, so it
+    // cannot kill a newer backend which took the same port.
+    const pattern = `carta_backend.*--port=${port}( |$)`;
+    const script = `sleep ${BACKEND_STOP_GRACE_SECONDS}; kill -0 "$1" 2>/dev/null && pkill -9 -f "$0"`;
+    spawn('/bin/sh', ['-c', script, pattern, String(backend.pid)], {
+      detached: true,
+      stdio: 'ignore'
+    }).unref();
   }
 }
 

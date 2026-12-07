@@ -17,4 +17,5 @@ fi
 
 $dirname/casa_data_autoupdate
 
-CARTA_AUTH_TOKEN="$1" "$dirname"/carta_backend "$2" --port="$3" --frontend_folder="$dirname"/../../ --no_browser "${@:4}" --enable_scripting
+# exec, so that the process which main.js started is the backend and receives its signals
+CARTA_AUTH_TOKEN="$1" exec "$dirname"/carta_backend "$2" --port="$3" --frontend_folder="$dirname"/../../ --no_browser "${@:4}" --enable_scripting
