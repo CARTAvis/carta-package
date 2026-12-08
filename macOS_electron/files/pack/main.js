@@ -1068,8 +1068,9 @@ const createWindow = exports.createWindow = () => {
 
   const run = spawn(
     path.join(__dirname, 'carta-backend/bin/run.sh'),
-    [cartaAuthToken, baseDirectory, String(backendPort), ...finalExtraArgs], 
+    [baseDirectory, String(backendPort), ...finalExtraArgs],
     {
+      env: { ...process.env, CARTA_AUTH_TOKEN: cartaAuthToken },
       stdio: ['ignore', 'pipe', 'pipe']
     }
   );
