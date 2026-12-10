@@ -4,31 +4,35 @@
 cat > dmg_config <<EOL
 #!/bin/bash
 
-EMSDK_PATH=../emsdk
+EMSDK_PATH=~/carta_build/emsdk
+EMSDK_VERSION=4.0.6
+NODE_VERSION=22
+BIN_PATH=/usr/local/bin
 PACKAGING_PATH=$(pwd)
 
-ARCH=$(arch)
+# ARCH=$(arch)
+ARCH=arm64
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
-FRONTEND_VERSION=v6.0.0-beta.1.0.2
-BACKEND_VERSION=v6.0.0-beta.1
+FRONTEND_VERSION=v6.0.1
+BACKEND_VERSION=v6.0.1
 
-RELEASE=TRUE
+RELEASE=FALSE
 
 # Release version, for naming the output
-RELEASE_VERSION=6.0.0-beta.1
+RELEASE_VERSION=6.0.1
 
-NPM_FRONTEND=TRUE
+NPM_FRONTEND=FALSE
 
 # Set to TRUE if it is a beta release
 BETA_RELEASE=TRUE
 
 # for debug purposes
-PREPARE_FRONTEND=FALSE
+PREPARE_FRONTEND=TRUE
 PREPARE_BACKEND=FALSE
 
-CLEAN_FRONTEND=FALSE
+CLEAN_FRONTEND=TRUE
 CLEAN_BACKEND=FALSE
 
 EOL
