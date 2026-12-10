@@ -25,8 +25,7 @@ jobs:
       # ── 3. Set PACKAGING_PATH in appimage_config ──────────────────────────
       - name: Set PACKAGING_PATH in appimage_config
         run: |
-          PACKAGING_PATH="$(pwd)"
-          sed -i "s|^PACKAGING_PATH=.*|PACKAGING_PATH=${PACKAGING_PATH}|" appimage_config
+          PACKAGING_PATH="$(pwd)" perl -i -pe 's/^PACKAGING_PATH=.*/PACKAGING_PATH=$ENV{PACKAGING_PATH}/' appimage_config
           echo "=== Final appimage_config ==="
           cat appimage_config
 
