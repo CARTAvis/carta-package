@@ -1,7 +1,7 @@
 #!/bin/bash
 EMSDK_PATH=/root/emsdk
-EMSDK_VERSION=4.0.3
-NODE_VERSION=22
+EMSDK_VERSION=7.0.1
+NODE_VERSION=24
 BIN_PATH=/usr/local/bin
 
 IMAGE_NAME="carta-appimage-create"
@@ -14,13 +14,13 @@ ARCH=i386
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
-FRONTEND_VERSION=v6.0.1
-BACKEND_VERSION=v6.0.1
+FRONTEND_VERSION=dev
+BACKEND_VERSION=dev
 
 RELEASE=FALSE
 
 # Naming the output file if it is a release packaging (RELEASE=TRUE)
-RELEASE_VERSION=6.0.1
+RELEASE_VERSION=6.1.0-beta
 
 NPM_FRONTEND=FALSE
 
