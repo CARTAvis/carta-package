@@ -20,7 +20,7 @@ BACKEND_VERSION=dev
 RELEASE=FALSE
 
 # Naming the output file if it is a release packaging (RELEASE=TRUE)
-RELEASE_VERSION=6.1.0-beta
+RELEASE_VERSION=6.1.0
 
 NPM_FRONTEND=FALSE
 
