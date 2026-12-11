@@ -1,7 +1,11 @@
-# This script is run in the docker container to build the CARTA AppImage.
 #!/bin/bash
+# Run inside Docker to build the CARTA AppImage.
+set -e
 
 . ${DOCKER_PACKAGING_PATH}/appimage_config
+
+# Rewrite SSH GitHub URLs to HTTPS to avoid host key verification issues in Docker
+git config --global url."https://github.com/".insteadOf "git@github.com:"
 
 echo "Starting AppImage build process..."
 echo "Backend release version: ${BACKEND_VERSION}"
@@ -41,6 +45,10 @@ mkdir -p ${DOCKER_PACKAGING_PATH}/CARTA
 cp ${DOCKER_PACKAGING_PATH}/AppRun ${DOCKER_PACKAGING_PATH}/CARTA
 cp ${DOCKER_PACKAGING_PATH}/carta.desktop ${DOCKER_PACKAGING_PATH}/CARTA
 cp ${DOCKER_PACKAGING_PATH}/carta.png ${DOCKER_PACKAGING_PATH}/CARTA
+# check metainfo file exists
+if [ ! -d ${DOCKER_PACKAGING_PATH}/CARTA/usr/share/metainfo ]; then
+    mkdir -p ${DOCKER_PACKAGING_PATH}/CARTA/usr/share/metainfo
+fi
 cp ${DOCKER_PACKAGING_PATH}/org.carta.desktop.appdata.xml ${DOCKER_PACKAGING_PATH}/CARTA/usr/share/metainfo
 
 if [ "$UPDATE_MEASURES_DATA" = "TRUE" ]; then
@@ -64,7 +72,7 @@ cd ${DOCKER_PACKAGING_PATH}
 if [ "${PREPARE_FRONTEND}" = "TRUE" ]; then
     echo "Frontend release version: ${FRONTEND_VERSION}"
     echo "Preparing frontend..."
-    
+
     # clean frontend
     if [ "${CLEAN_FRONTEND}" = "TRUE" ]; then
         echo "Cleaning frontend..."
@@ -101,24 +109,43 @@ if [ "${PREPARE_FRONTEND}" = "TRUE" ]; then
             echo "Cloning carta-frontend repository..."
             git clone https://github.com/CARTAvis/carta-frontend.git package
             cd ${DOCKER_PACKAGING_PATH}/package
+            git fetch --tags
             git checkout ${FRONTEND_VERSION}
             git submodule update --init --recursive
             npm install
             npm run build-libs
         else
             cd ${DOCKER_PACKAGING_PATH}/package
+            git fetch --tags origin
+            git reset --hard
+            git clean -fd
             git checkout ${FRONTEND_VERSION}
-            git submodule update
+            git submodule update --init --force
             npm install
 
-            if [ -d ${DOCKER_PACKAGING_PATH}/package/build ]; then
-                echo "Removing existing build directory..."
-                rm -rf ${DOCKER_PACKAGING_PATH}/package/build
-                mkdir -p ${DOCKER_PACKAGING_PATH}/package/build
-            fi
+            # disable for small modification, don't remove, just build
+            # if [ -d ${DOCKER_PACKAGING_PATH}/package/build ]; then
+            #     echo "Removing existing build directory..."
+            #     rm -rf ${DOCKER_PACKAGING_PATH}/package/build
+            #     mkdir -p ${DOCKER_PACKAGING_PATH}/package/build
+            # fi
         fi
 
+        # Emscripten 7 requires the C++ driver when linking C++ wrappers.
+        for wrapper in build_ast_wrapper.sh build_gsl_wrapper.sh build_carta_computation.sh; do
+            sed -i 's/^emcc /em++ /' "wasm_src/${wrapper}"
+        done
+        # Avoid Node.js imports in the browser and worker bundles.
+        for wrapper in build_ast_wrapper.sh build_gsl_wrapper.sh build_carta_computation.sh build_zfp_wrapper.sh; do
+            sed -i 's/^\(em++\|emcc\) /\1 -sENVIRONMENT=web,worker /' "wasm_src/${wrapper}"
+        done
         npm run build
+        for wrapper in ast_wrapper gsl_wrapper zfp_wrapper carta_computation; do
+            if [ ! -f "public/static/js/${wrapper}.wasm" ]; then
+                echo "Missing frontend WebAssembly module: ${wrapper}.wasm"
+                exit 1
+            fi
+        done
     fi
     echo "Finished preparing frontend."
 fi
@@ -151,28 +178,49 @@ if [ "${PREPARE_BACKEND}" = "TRUE" ]; then
         echo "Cloning carta-backend repository..."
         git clone https://github.com/CARTAvis/carta-backend.git
         cd ${DOCKER_PACKAGING_PATH}/carta-backend
+        git fetch --tags origin
         git checkout ${BACKEND_VERSION}
         git submodule update --init
     else 
         cd ${DOCKER_PACKAGING_PATH}/carta-backend
+        git fetch --tags origin
+        git reset --hard
+        git clean -fd
         git checkout ${BACKEND_VERSION}
-        git submodule update
-
+        git submodule update --init --force
+        
+        # disable for small modification, don't remove, just build
         if [ -d ${DOCKER_PACKAGING_PATH}/carta-backend/build ]; then
             echo "Removing existing build directory..."
             rm -rf ${DOCKER_PACKAGING_PATH}/carta-backend/build
         fi
     fi
 
-    mkdir -p ${DOCKER_PACKAGING_PATH}/carta-backend/build
-    cd ${DOCKER_PACKAGING_PATH}/carta-backend/build
-    cmake .. -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCartaUserFolderPrefix=${FOLDER_PREFIX} -DDEPLOYMENT_TYPE=appimage -DCMAKE_PREFIX_PATH=/opt/cfitsio
-    make -j 4
+    if [ -n "${CARTA_ZARR_ROOT:-}" ]; then
+        if [ ! -d "${CARTA_ZARR_ROOT}" ]; then
+            echo "Missing carta-zarr installation: ${CARTA_ZARR_ROOT}. Rebuild using build_docker_image.sh."
+            exit 1
+        fi
+        # Match the toolchain used to build carta-zarr and its dependencies.
+        source /opt/rh/gcc-toolset-13/enable
+        export CC=/opt/rh/gcc-toolset-13/root/usr/bin/gcc
+        export CXX=/opt/rh/gcc-toolset-13/root/usr/bin/g++
+    fi
 
-    # Copy libraries to ${DOCKER_PACKAGING_PATH}/CARTA/lib and the binary to ${DOCKER_PACKAGING_PATH}/CARTA/bin
-    sh ${DOCKER_PACKAGING_PATH}/cp_libs.sh
+    mkdir -p "${DOCKER_PACKAGING_PATH}/carta-backend/build"
+    cd "${DOCKER_PACKAGING_PATH}/carta-backend/build"
+    cmake .. -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DCartaUserFolderPrefix="${FOLDER_PREFIX}" -DDEPLOYMENT_TYPE=appimage \
+        -DCMAKE_PREFIX_PATH=/opt/cfitsio \
+        -DCARTA_ZARR_ROOT="${CARTA_ZARR_ROOT:-/opt/carta-zarr}" \
+        -DCMAKE_EXE_LINKER_FLAGS="-ldl -L/usr/lib64"
+    make -j 16
+
     echo "Finished preparing backend and libs."
 fi
+
+# Always copy libraries and binary to CARTA folder
+bash "${DOCKER_PACKAGING_PATH}/cp_libs.sh"
 ## prepare backend and libs ##
 
 ## AppImage packaging ##
@@ -196,7 +244,8 @@ if [ "${RELEASE}" = "TRUE" ]; then
     fi
 
 else
-    VERSION="${FRONTEND_VERSION}-${BACKEND_VERSION}"
+    # VERSION="${FRONTEND_VERSION}-${BACKEND_VERSION}"
+    VERSION="${APPIMAGE_VERSION_NAME:-6.1.0}"
 fi
 
 ARCH=$(uname -m)
