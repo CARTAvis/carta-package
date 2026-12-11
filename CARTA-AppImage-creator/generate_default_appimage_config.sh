@@ -14,7 +14,7 @@ CONTAINER_NAME="carta-appimage-container"
 PACKAGING_PATH=$(pwd)
 DOCKER_PACKAGING_PATH=/pack
 
-ARCH=$(arch)
+ARCH=$(uname -m)
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
