@@ -12,9 +12,10 @@ cd ${PACKAGING_PATH}/pack
 rm -rf ${PACKAGING_PATH}/pack/dist
 
 # notarize setting #
-password=$(/usr/local/opt/openssl@3/bin/openssl enc -aes-256-cbc -d -a -salt -iter 100 -pass pass:PASS_KEY -in /Users/acdc/encrypted_password.enc)
-export CSC_LINK=
-export CSC_KEY_PASSWORD=
+password=$(/usr/local/opt/openssl@3/bin/openssl enc -aes-256-cbc -d -a -salt -iter 100 -pass pass:Qi0GBwUgrLFC1gAcp6di -in /Users/acdc/encrypted_password.enc)
+security unlock-keychain -p $password ~/Library/Keychains/login.keychain-db
+export CSC_LINK=~/private_keys/acdc.p12
+export CSC_KEY_PASSWORD=$password
 
 export DEBUG=@electron/notarize*
 export APPLE_APP_SPECIFIC_PASSWORD=

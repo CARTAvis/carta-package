@@ -1,35 +1,33 @@
 #!/bin/bash
 
-EMSDK_PATH=../emsdk
-EMSDK_VERSION=4.0.3
+EMSDK_PATH=~/carta_build/emsdk
+EMSDK_VERSION=4.0.6
 NODE_VERSION=22
-BIN_PATH=/usr/local/bin:/usr/local/Homebrew/bin:$PATH
+BIN_PATH=/usr/local/bin
+PACKAGING_PATH=/Users/acdc/carta-package/macOS_electron
 
-PACKAGING_PATH=$(pwd)
-
+# ARCH=i386
 ARCH=arm64
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
-FRONTEND_VERSION=v5.0.2
-BACKEND_VERSION=v5.0.1
+FRONTEND_VERSION=v6.0.1
+BACKEND_VERSION=v6.0.1
 
 RELEASE=FALSE
 
-# Naming the output file if it is a release packaging (RELEASE=TRUE)
-RELEASE_VERSION=5.0.0
+# Release version, for naming the output
+RELEASE_VERSION=6.0.1
 
 NPM_FRONTEND=FALSE
 
 # Set to TRUE if it is a beta release
-BETA_RELEASE=FALSE
+BETA_RELEASE=TRUE
 
+# for debug purposes
 PREPARE_FRONTEND=TRUE
-PREPARE_BACKEND=TRUE
+PREPARE_BACKEND=FALSE
 
-# Set to TRUE if it is a release packaging (RELEASE=TRUE)
 CLEAN_FRONTEND=TRUE
-CLEAN_BACKEND=TRUE
-
-
+CLEAN_BACKEND=FALSE
 

@@ -199,7 +199,7 @@ else
     VERSION="${FRONTEND_VERSION}-${BACKEND_VERSION}"
 fi
 
-ARCH=$(arch)
+ARCH=$(uname -m)
 if [ ${ARCH} = "arm64" ]; then
     ARCH="aarch64"
 fi

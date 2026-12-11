@@ -1,8 +1,8 @@
 # Dockerfile to build and package a universal Linux Appimage of CARTA.
-# Built on our oldest supported platform (Almalinux8.10/RHEL7) to ensure full forward compatibility.
+# Built on AlmaLinux 8.10 (RHEL8-compatible).
 # Requires BASE_IMAGE, ARCH_TYPE, CASACORE_TAG, BACKEND_TAG, FRONTEND_TAG, and VERSION arguments from the 'create-carta-appimage.sh' script.
 
-ARG BASE_IMAGE
+ARG BASE_IMAGE=almalinux:8.10
 # On x86_64 it uses "almalinux:8.10", on aarch64 it uses "arm64v8/almalinux:8.10"
 FROM $BASE_IMAGE
 
@@ -10,18 +10,20 @@ ARG CASACORE
 
 # Install the required packages
 RUN \
-    dnf -y install epel-release && \
-    dnf -y install 'dnf-command(config-manager)' && \
-    dnf -y config-manager --set-enabled powertools && \
-    dnf -y update && \
-    dnf -y install autoconf automake bison blas-devel bzip2 cmake curl-devel flex fftw fftw-devel gcc \
-            gcc-c++ gcc-gfortran git git-lfs gsl-devel hdf5-devel lapack-devel libasan \
+        dnf -y install epel-release && \
+        dnf -y install 'dnf-command(config-manager)' && \
+        dnf -y config-manager --set-enabled powertools && \
+        dnf -y update && \
+        dnf -y install autoconf automake bison blas-devel bzip2 bzip2-devel blosc-devel cmake curl-devel flex fftw fftw-devel gcc \
+            gcc-c++ gcc-gfortran gcc-toolset-13 gcc-toolset-13-gcc gcc-toolset-13-gcc-c++ \
+            git git-lfs gsl-devel hdf5-devel lapack-devel libasan \
             libtool libxml2-devel libzstd-devel libuuid-devel make ncurses-devel openssl-devel patchelf protobuf-devel \
             pugixml-devel python3.12 python3.12-pip readline-devel subversion \
-            unzip wcslib-devel wget zlib-devel libuuid-devel zfp-devel && \
-    dnf install -y fuse fuse-libs squashfs-tools desktop-file-utils appstream file && \
-    pip3 install --upgrade pip && \
-    pip3 install numpy astropy
+            unzip wcslib-devel wget zlib-devel libuuid-devel zfp-devel \
+            patch nasm libuv-devel snappy-devel lz4-devel bzip2-devel blosc-devel re2-devel && \
+        dnf install -y fuse fuse-libs squashfs-tools desktop-file-utils appstream file && \
+        pip3 install --upgrade pip && \
+        pip3 install numpy astropy
 
 # Install cfitsio
 RUN \
@@ -57,9 +59,9 @@ RUN \
 RUN \
     source /etc/bashrc && \
     cd /root && \
-    wget http://www.iausofa.org/2018_0130_F/sofa_f-20180130.tar.gz && \
-    tar xzf sofa_f-20180130.tar.gz && rm sofa_f-20180130.tar.gz && \
-    cd sofa/20180130/f77/src && make && cp libsofa.a /usr/lib/libsofa.a && \
+    wget https://www.iausofa.org/s/sofa_c-20231011tar.gz && \
+    tar xzf sofa_c-20231011tar.gz && rm sofa_c-20231011tar.gz && \
+    cd sofa/20231011/c/src && make && cp libsofa_c.a /usr/lib/libsofa.a && \
     cd /root && rm -rf sofa
 
 # Install carta-casacore from CARTAvis repo (with the floating CASAROOT)
@@ -67,8 +69,12 @@ RUN \
     source /etc/bashrc && \
     cd /root && \
     ls -sort && \
-    git clone --recursive https://github.com/CARTAvis/carta-casacore.git && \
+    git config --global http.postBuffer 524288000 && \
+    git config --global http.lowSpeedLimit 0 && \
+    git config --global http.lowSpeedTime 600 && \
+    git clone https://github.com/CARTAvis/carta-casacore.git && \
     cd carta-casacore && \
+    git fetch --tags && \
     git checkout ${CASACORE} && \
     git submodule update --init --recursive && \
     mkdir -p build && cd build && \
@@ -95,8 +101,8 @@ RUN \
     cd emsdk && \
     git pull && \
     cd /root/emsdk && \
-    ./emsdk install 4.0.3 && \
-    ./emsdk activate 4.0.3 && \
+    ./emsdk install 7.0.1 && \
+    ./emsdk activate 7.0.1 && \
     source ./emsdk_env.sh
 
 RUN \
