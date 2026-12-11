@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 
 . ${DOCKER_PACKAGING_PATH}/appimage_config
 
@@ -8,21 +9,21 @@ patchelf --set-rpath "\$ORIGIN/lib" ${DOCKER_PACKAGING_PATH}/CARTA/bin/carta_bac
 mkdir -p ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /usr/lib64/libaec.so.0 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /usr/lib64/libblas.so.3 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_casa.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_coordinates.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_derivedmscal.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_fits.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_imageanalysis.so.6 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_images.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_lattices.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_meas.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_measures.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_mirlib.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_msfits.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_ms.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_scimath.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_scimath_f.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-cp /opt/carta-casacore/lib/libcasa_tables.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_casa.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_coordinates.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_derivedmscal.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_fits.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_imageanalysis.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_images.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_lattices.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_meas.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_measures.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_mirlib.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_msfits.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_ms.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_scimath.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_scimath_f.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
+cp /opt/carta-casacore/lib/libcasa_tables.so.9 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /opt/cfitsio/lib/libcfitsio.so.10 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /usr/lib64/libgfortran.so.5 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /usr/lib64/libgomp.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
@@ -45,7 +46,15 @@ cp /usr/lib64/libtinfo.so.6 ${DOCKER_PACKAGING_PATH}/CARTA/lib
 cp /usr/lib64/libwcs.so.7 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /usr/lib64/libzfp.so.0 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
 cp /usr/lib64/libzstd.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib 
-if [ $(arch) = "x86_64" ]; then cp /usr/lib64/libquadmath.so.0 ${DOCKER_PACKAGING_PATH}/CARTA/lib; fi
+cp /usr/lib64/libre2.so.0 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp /usr/lib64/libsnappy.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp /usr/lib64/libuv.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp /usr/lib64/liblz4.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp /usr/lib64/liblzma.so.5 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp /usr/lib64/libbz2.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp /usr/lib64/libblosc.so.1 ${DOCKER_PACKAGING_PATH}/CARTA/lib
+cp -L "${CARTA_ZARR_ROOT:-/opt/carta-zarr}"/lib64/libcarta-zarr.so.* "${DOCKER_PACKAGING_PATH}/CARTA/lib/"
+if [ $(uname -m) = "x86_64" ]; then cp /usr/lib64/libquadmath.so.0 ${DOCKER_PACKAGING_PATH}/CARTA/lib; fi
 
 # copy some additional files
 cp /opt/carta-casacore/bin/casa_data_autoupdate ${DOCKER_PACKAGING_PATH}/CARTA/bin
