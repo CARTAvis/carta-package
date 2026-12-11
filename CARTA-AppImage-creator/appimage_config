@@ -10,7 +10,7 @@ CONTAINER_NAME="carta-appimage-container"
 PACKAGING_PATH=/Users/acdc/carta-package/CARTA-AppImage-creator
 DOCKER_PACKAGING_PATH=/pack
 
-ARCH=i386
+ARCH=x86_64
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
