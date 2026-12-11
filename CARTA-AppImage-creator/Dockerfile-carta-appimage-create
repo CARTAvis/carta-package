@@ -111,7 +111,7 @@ RUN \
     cmake --build build -j 4 && \
     cmake --install build --prefix /opt/carta-zarr/ && \
     cd /root && rm -rf carta-zarr && \
-    echo "/opt/carta-zarr/lib" > /etc/ld.so.conf.d/carta-zarr.conf && \
+    echo "/opt/carta-zarr/lib64" > /etc/ld.so.conf.d/carta-zarr.conf && \
     ldconfig
 
 RUN \
