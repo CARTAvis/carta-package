@@ -95,6 +95,25 @@ RUN \
     cd /root && rm -rf carta-casacore && \
     echo "/opt/carta-casacore/lib" >> /etc/ld.so.conf.d/carta-casacore.conf
 
+# Install carta-zarr
+ARG CARTA_ZARR_TAG=v0.5.0
+
+RUN \
+    source /etc/bashrc && \
+    source /opt/rh/gcc-toolset-13/enable && \
+    cd /root && \
+    git clone --recursive https://github.com/CARTAvis/carta-zarr.git && \
+    cd carta-zarr && \
+    git checkout ${CARTA_ZARR_TAG} && \
+    git submodule update --init --recursive && \
+    cmake -S . -B build \
+        -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build build -j 4 && \
+    cmake --install build --prefix /opt/carta-zarr/ && \
+    cd /root && rm -rf carta-zarr && \
+    echo "/opt/carta-zarr/lib" > /etc/ld.so.conf.d/carta-zarr.conf && \
+    ldconfig
+
 RUN \
     cd /root && \
     git clone https://github.com/emscripten-core/emsdk.git && \
