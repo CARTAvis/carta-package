@@ -10,11 +10,12 @@ if [ "$(uname)" == "Linux" ]; then
    export LD_LIBRARY_PATH=$dirname/../lib:$LD_LIBRARY_PATH
 fi
 
-#echo "uuid: "$1
-#echo "base: "$2
-#echo "port: "$3
-#echo "extra: "${@:4}
+# main.js passes the auth token in the CARTA_AUTH_TOKEN environment variable
+#echo "base: "$1
+#echo "port: "$2
+#echo "extra: "${@:3}
 
 $dirname/casa_data_autoupdate
 
-CARTA_AUTH_TOKEN="$1" "$dirname"/carta_backend "$2" --port="$3" --frontend_folder="$dirname"/../../ --no_browser "${@:4}" --enable_scripting
+# exec, so that the process which main.js started is the backend and receives its signals
+exec "$dirname"/carta_backend "$1" --port="$2" --frontend_folder="$dirname"/../../ --no_browser "${@:3}" --enable_scripting
