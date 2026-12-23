@@ -1,0 +1,91 @@
+#!/bin/bash
+# Same as pack_n_notarize.sh, but no secrets are kept in this file: they are read from the
+# macOS login keychain.
+#
+# One-time setup on the build machine (each command prompts for the secret, so it does not
+# end up in the shell history):
+#
+#   1. Notarization credentials (Apple ID + app-specific password + team ID), stored by
+#      notarytool as a keychain profile:
+#        xcrun notarytool store-credentials "carta-notarize" \
+#            --apple-id <Apple ID> --team-id <Team ID>
+#      (it asks for the app-specific password and checks it with Apple before saving)
+#
+#   2. Password of the signing certificate (.p12), also used to unlock the login keychain:
+#        security add-generic-password -a "$USER" -s "carta-codesign" -w
+#      (with -w last and no value, it prompts for the password)
+#
+# Override the names below with NOTARY_PROFILE / CODESIGN_ITEM if you stored them differently.
+
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+nvm use 22
+
+source ./dmg_config
+
+NOTARY_PROFILE=${NOTARY_PROFILE:-carta-notarize}
+CODESIGN_ITEM=${CODESIGN_ITEM:-carta-codesign}
+LOGIN_KEYCHAIN=~/Library/Keychains/login.keychain-db
+
+## packaging ##
+cd ${PACKAGING_PATH}/pack
+rm -rf ${PACKAGING_PATH}/pack/dist
+
+# notarize setting #
+# Reading an item needs the login keychain unlocked (it is in a normal GUI session; over SSH
+# it may be locked, then unlock it first: security unlock-keychain ~/Library/Keychains/login.keychain-db).
+password=$(security find-generic-password -a "$USER" -s "$CODESIGN_ITEM" -w "$LOGIN_KEYCHAIN" 2>/dev/null)
+if [ -z "$password" ]; then
+    echo "Keychain item '$CODESIGN_ITEM' not found or keychain locked."
+    echo "Create it with: security add-generic-password -a \"\$USER\" -s \"$CODESIGN_ITEM\" -w"
+    exit 1
+fi
+security unlock-keychain -p "$password" "$LOGIN_KEYCHAIN"
+# Signing certificate (.p12): CARTA_CSC_LINK (e.g. set in the runner's .env), otherwise the
+# only .p12 file in ~/private_keys.
+if [ -z "$CARTA_CSC_LINK" ]; then
+    P12_FILES=$(ls ~/private_keys/*.p12 2>/dev/null)
+    if [ "$(printf '%s\n' "$P12_FILES" | grep -c .)" != "1" ]; then
+        echo "Set CARTA_CSC_LINK to the signing certificate (.p12): ~/private_keys has none or several."
+        exit 1
+    fi
+    CARTA_CSC_LINK=$P12_FILES
+fi
+export CSC_LINK=$CARTA_CSC_LINK
+export CSC_KEY_PASSWORD=$password
+unset password
+
+# electron-builder uses APPLE_KEYCHAIN_PROFILE only when APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD
+# and APPLE_API_KEY* are not set, so make sure none of them leak in from the environment.
+unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_ID_PASSWORD APPLE_TEAM_ID
+unset APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
+export APPLE_KEYCHAIN_PROFILE=$NOTARY_PROFILE
+
+# Fail early if the notarytool profile is missing or its credentials are wrong.
+# store-credentials saves the profile in the login keychain when given --keychain, otherwise
+# (recent macOS) in the data protection keychain: look in the login keychain first, then default.
+if xcrun notarytool history --keychain-profile "$APPLE_KEYCHAIN_PROFILE" --keychain "$LOGIN_KEYCHAIN" > /dev/null 2>&1; then
+    export APPLE_KEYCHAIN=$LOGIN_KEYCHAIN
+elif xcrun notarytool history --keychain-profile "$APPLE_KEYCHAIN_PROFILE" > /dev/null 2>&1; then
+    unset APPLE_KEYCHAIN
+else
+    echo "notarytool keychain profile '$APPLE_KEYCHAIN_PROFILE' not usable."
+    echo "Create it with: xcrun notarytool store-credentials \"$APPLE_KEYCHAIN_PROFILE\" --apple-id <Apple ID> --team-id <Team ID> --keychain $LOGIN_KEYCHAIN"
+    exit 1
+fi
+echo "notarytool profile: $APPLE_KEYCHAIN_PROFILE (${APPLE_KEYCHAIN:-default keychain})"
+
+export DEBUG=@electron/notarize*
+export CSC_PARALLELIZATION=false
+# notarize setting #
+
+npm install
+npm install -g electron-builder
+
+
+if [ $ARCH == "arm64" ]; then
+    ${PACKAGING_PATH}/pack/node_modules/.bin/electron-builder build --mac --arm64
+else
+    ${PACKAGING_PATH}/pack/node_modules/.bin/electron-builder build --mac --x64
+fi

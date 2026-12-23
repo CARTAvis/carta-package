@@ -4,7 +4,8 @@ UPDATE_INTERVAL=7
 AUTOUPDATE_ENABLED="false"
 CASA_DATA_USER_DIR="$HOME/.carta-casacore/data"
 CASARC_FILE="$HOME/.carta-casacore/casarc"
-CARTA_CONFIG_FILE="$HOME/.carta/config/preferences.json"
+# CARTA-beta passes CARTA_USER_FOLDER=.carta-beta (see main.js)
+CARTA_CONFIG_FILE="$HOME/${CARTA_USER_FOLDER:-.carta}/config/preferences.json"
 
 function check_json_settings {
     if [ ! -f "$CARTA_CONFIG_FILE" ]

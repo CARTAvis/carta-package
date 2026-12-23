@@ -1,0 +1,167 @@
+name: Build CARTA macOS Electron (arm64)
+
+# carta-backend is compiled on a separate arm64 Mac over SSH; this runner (an Intel Mac) only
+# builds the frontend (Docker), packages the Electron app for arm64 and signs / notarizes it.
+# run_pack_arm64.sh fetches the backend tarball with scp (PREPARE_BACKEND=FALSE) and unpacks
+# it into carta-backend-arm64/build.
+#
+# The build Mac is NOT named in this repository. Set these on the runner machine, e.g. in the
+# runner's .env file (<runner dir>/.env, then restart the runner service):
+#   CARTA_ELECTRON_REMOTE      SSH destination of the build Mac, e.g. user@host or a ~/.ssh/config alias
+#   CARTA_ELECTRON_REMOTE_DIR  macOS_electron folder on the build Mac (holds generate_default_dmg_config.sh,
+#                              build_backend.sh and cp_libs.sh)
+# The runner user needs key-based SSH access to it (no password prompt, host key already known).
+#
+# Signing / notarization uses pack_n_notarize_key.sh: the secrets live in the runner's login
+# keychain (see the setup notes at the top of that script).
+
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_version:
+        description: "carta-frontend branch / tag / commit (empty: default in generate_default_dmg_config.sh)"
+        required: false
+        default: ""
+      backend_version:
+        description: "carta-backend branch / tag / commit (empty: default in generate_default_dmg_config.sh)"
+        required: false
+        default: ""
+      build_backend:
+        description: "Build carta-backend on the build Mac (off: reuse its existing carta-backend-arm64.tar.gz)"
+        type: boolean
+        default: true
+
+# Two runs at once would share the same folder on the build Mac.
+concurrency:
+  group: build-dev-electron
+  cancel-in-progress: false
+
+jobs:
+  build-electron-arm64:
+    runs-on: [self-hosted, macOS, cd]
+    timeout-minutes: 240
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: macOS_electron
+
+    env:
+      FRONTEND_INPUT: ${{ inputs.frontend_version }}
+      BACKEND_INPUT: ${{ inputs.backend_version }}
+      SSH_OPTS: -o BatchMode=yes -o ServerAliveInterval=60 -o ServerAliveCountMax=10
+
+    steps:
+      # ── 1. Checkout carta-package ─────────────────────────────────────────
+      - name: Checkout carta-package
+        uses: actions/checkout@v6
+
+      # ── 2. Check the build Mac settings (kept out of the logs) ────────────
+      - name: Check remote build settings
+        run: |
+          if [ -z "${CARTA_ELECTRON_REMOTE}" ] || [ -z "${CARTA_ELECTRON_REMOTE_DIR}" ]; then
+            echo "::error::CARTA_ELECTRON_REMOTE / CARTA_ELECTRON_REMOTE_DIR are not set on this runner (see the top of this workflow)."
+            exit 1
+          fi
+          echo "::add-mask::${CARTA_ELECTRON_REMOTE}"
+          echo "::add-mask::${CARTA_ELECTRON_REMOTE_DIR}"
+          ssh ${SSH_OPTS} -o ConnectTimeout=20 "${CARTA_ELECTRON_REMOTE}" true \
+            || { echo "::error::Cannot reach the build Mac over SSH."; exit 1; }
+
+      # ── 3. Generate dmg_config on this runner ─────────────────────────────
+      - name: Generate dmg_config
+        run: |
+          sh generate_default_dmg_config.sh
+          perl -i -pe 's/^ARCH=.*/ARCH=arm64/'                         dmg_config
+          perl -i -pe 's/^RELEASE=.*/RELEASE=FALSE/'                   dmg_config
+          perl -i -pe 's/^NPM_FRONTEND=.*/NPM_FRONTEND=FALSE/'         dmg_config
+          perl -i -pe 's/^PREPARE_FRONTEND=.*/PREPARE_FRONTEND=TRUE/'  dmg_config
+          # never compile here: run_pack_arm64.sh fetches the arm64 backend from the build Mac
+          perl -i -pe 's/^PREPARE_BACKEND=.*/PREPARE_BACKEND=FALSE/'   dmg_config
+          if [ -n "${FRONTEND_INPUT}" ]; then
+            V="${FRONTEND_INPUT}" perl -i -pe 's/^FRONTEND_VERSION=.*/FRONTEND_VERSION=$ENV{V}/' dmg_config
+          fi
+          if [ -n "${BACKEND_INPUT}" ]; then
+            V="${BACKEND_INPUT}" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' dmg_config
+          fi
+          echo "=== dmg_config (runner) ==="
+          grep -v '^PACKAGING_PATH=' dmg_config
+
+      # ── 4. Build carta-backend on the build Mac ───────────────────────────
+      - name: Build carta-backend (remote)
+        if: ${{ inputs.build_backend }}
+        run: |
+          # The script runs on the build Mac: $1 = folder, $2 = backend version override.
+          ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
+            "/bin/zsh -l -s -- $(printf '%q ' "${CARTA_ELECTRON_REMOTE_DIR}" "${BACKEND_INPUT}")" <<'REMOTE'
+          set -e
+          cd "$1"
+          sh generate_default_dmg_config.sh
+          perl -i -pe 's/^ARCH=.*/ARCH=arm64/' dmg_config
+          if [ -n "$2" ]; then
+            V="$2" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' dmg_config
+          fi
+          rm -f carta-backend-arm64.tar.gz carta-backend/build/carta_backend
+          sh build_backend.sh
+          # build_backend.sh does not stop on a failed make: check the result here.
+          test -x carta-backend/build/carta_backend
+          test -n "$(ls carta-backend/build/libs)"
+          # libuSockets.a is a static library linked into carta_backend: not needed at run time.
+          tar -zcvf carta-backend-arm64.tar.gz carta-backend/build/carta_backend carta-backend/build/libs/
+          echo "=== dmg_config (build Mac) ==="
+          grep -E '^(ARCH|BACKEND_VERSION|BETA_RELEASE)=' dmg_config
+          echo "=== carta_backend git ==="
+          git -C carta-backend describe --tags --always
+          REMOTE
+
+      # ── 5. Check that both sides used the same settings ───────────────────
+      - name: Compare runner / build Mac settings
+        run: |
+          REMOTE_CFG=$(ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
+            "cat $(printf '%q' "${CARTA_ELECTRON_REMOTE_DIR}")/dmg_config")
+          status=0
+          # BETA_RELEASE decides the user folder compiled into carta_backend (~/.carta vs ~/.carta-beta)
+          # and must match what main.js is packaged with.
+          for key in ARCH BACKEND_VERSION BETA_RELEASE; do
+            local_val=$(grep "^${key}=" dmg_config | cut -d= -f2-)
+            remote_val=$(printf '%s\n' "${REMOTE_CFG}" | grep "^${key}=" | cut -d= -f2-)
+            echo "${key}: runner=${local_val} build-mac=${remote_val}"
+            if [ "${local_val}" != "${remote_val}" ]; then
+              echo "::error::${key} differs between the runner and the build Mac."
+              status=1
+            fi
+          done
+          exit ${status}
+
+      # ── 6. Fetch backend, build frontend, package, sign and notarize ──────
+      - name: Package and notarize
+        run: bash run_pack_arm64.sh
+
+      # ── 7. Check the DMG ──────────────────────────────────────────────────
+      - name: Check DMG
+        run: |
+          . ./dmg_config
+          DMG="pack/dist/CARTA-${FRONTEND_VERSION}-arm64.dmg"
+          if [ ! -f "${DMG}" ]; then
+            echo "::error::DMG not found: ${DMG}"
+            ls -lh pack/dist 2>/dev/null || echo "(no pack/dist)"
+            exit 1
+          fi
+          echo "DMG: ${DMG} ($(du -sh "${DMG}" | cut -f1))"
+          # electron-builder notarizes and staples the app inside the DMG
+          APP=$(ls -d pack/dist/mac-arm64/*.app | head -n 1)
+          echo "App: ${APP}"
+          codesign --verify --deep --strict --verbose=2 "${APP}"
+          xcrun stapler validate "${APP}"
+          spctl --assess --type execute --verbose "${APP}"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: carta-electron-arm64
+          path: |
+            macOS_electron/pack/dist/*.dmg
+            macOS_electron/pack/dist/*-mac.zip
+            macOS_electron/pack/dist/*.yml
+          retention-days: 7
+          if-no-files-found: error
