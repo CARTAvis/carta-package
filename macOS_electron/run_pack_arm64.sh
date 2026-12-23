@@ -18,7 +18,9 @@ echo "Starting AppImage build process..."
 echo "Backend (branch, tag, or commit): ${BACKEND_VERSION}"
 echo "Frontend (branch, tag, or commit): ${FRONTEND_VERSION}"
 
-if [[ "${RELEASE}" == "TRUE" ]]; then
+# Ask before a release build, except in CI (GitHub Actions sets CI=true): there the versions
+# come from generate_default_dmg_config.sh of the branch the workflow runs on.
+if [[ "${RELEASE}" == "TRUE" && "${CI}" != "true" ]]; then
     read -p "Are versions correct? (y/n): " confirm
     if [[ "$confirm" != "y" ]]; then
         echo "Exiting build process."

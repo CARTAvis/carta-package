@@ -14,18 +14,27 @@ name: Build CARTA macOS Electron (arm64)
 #
 # Signing / notarization uses pack_n_notarize_key.sh: the secrets live in the runner's login
 # keychain (see the setup notes at the top of that script).
+#
+# What is built comes from macOS_electron/generate_default_dmg_config.sh of the branch the
+# workflow runs on:
+#   dev build (default):  FRONTEND_VERSION=dev  BACKEND_VERSION=dev  RELEASE=FALSE BETA_RELEASE=TRUE
+#   beta release:         <tags>                                     RELEASE=TRUE  BETA_RELEASE=TRUE
+#   stable release:       <tags>                                     RELEASE=TRUE  BETA_RELEASE=FALSE
+# so a release is built by running this workflow on a branch with an edited
+# generate_default_dmg_config.sh. The same script is copied over the one on the build Mac, so
+# both sides generate the same dmg_config (BACKEND_VERSION, BETA_RELEASE).
 
 on:
   workflow_dispatch:
     inputs:
       frontend_version:
-        description: "carta-frontend branch / tag / commit (empty: default in generate_default_dmg_config.sh)"
+        description: "carta-frontend branch / tag / commit (empty: FRONTEND_VERSION in generate_default_dmg_config.sh)"
         required: false
-        default: "dev"
+        default: ""
       backend_version:
-        description: "carta-backend branch / tag / commit (empty: default in generate_default_dmg_config.sh)"
+        description: "carta-backend branch / tag / commit (empty: BACKEND_VERSION in generate_default_dmg_config.sh)"
         required: false
-        default: "dev"
+        default: ""
       build_backend:
         description: "Build carta-backend on the build Mac (off: reuse its existing carta-backend-arm64.tar.gz)"
         type: boolean
@@ -71,19 +80,31 @@ jobs:
       # ── 3. Generate dmg_config on this runner ─────────────────────────────
       - name: Generate dmg_config
         run: |
+          # Version inputs are written into generate_default_dmg_config.sh itself, so the copy
+          # sent to the build Mac in the next step generates the same versions.
+          if [ -n "${FRONTEND_INPUT}" ]; then
+            V="${FRONTEND_INPUT}" perl -i -pe 's/^FRONTEND_VERSION=.*/FRONTEND_VERSION=$ENV{V}/' generate_default_dmg_config.sh
+          fi
+          if [ -n "${BACKEND_INPUT}" ]; then
+            V="${BACKEND_INPUT}" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' generate_default_dmg_config.sh
+          fi
           sh generate_default_dmg_config.sh
+          # settings for this runner only
           perl -i -pe 's/^ARCH=.*/ARCH=arm64/'                         dmg_config
-          perl -i -pe 's/^RELEASE=.*/RELEASE=FALSE/'                   dmg_config
-          perl -i -pe 's/^NPM_FRONTEND=.*/NPM_FRONTEND=FALSE/'         dmg_config
           perl -i -pe 's/^PREPARE_FRONTEND=.*/PREPARE_FRONTEND=TRUE/'  dmg_config
           # never compile here: run_pack_arm64.sh fetches the arm64 backend from the build Mac
           perl -i -pe 's/^PREPARE_BACKEND=.*/PREPARE_BACKEND=FALSE/'   dmg_config
-          if [ -n "${FRONTEND_INPUT}" ]; then
-            V="${FRONTEND_INPUT}" perl -i -pe 's/^FRONTEND_VERSION=.*/FRONTEND_VERSION=$ENV{V}/' dmg_config
-          fi
-          if [ -n "${BACKEND_INPUT}" ]; then
-            V="${BACKEND_INPUT}" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' dmg_config
-          fi
+          for key in RELEASE BETA_RELEASE; do
+            val=$(grep "^${key}=" dmg_config | cut -d= -f2-)
+            if [ "${val}" != "TRUE" ] && [ "${val}" != "FALSE" ]; then
+              echo "::error::${key} in generate_default_dmg_config.sh must be TRUE or FALSE (is '${val}')."
+              exit 1
+            fi
+          done
+          . ./dmg_config
+          if [ "${BETA_RELEASE}" = "TRUE" ]; then APP=CARTA-beta; else APP=CARTA; fi
+          if [ "${RELEASE}" = "TRUE" ]; then KIND=release; else KIND=dev; fi
+          echo "### Building ${APP} (${KIND}): frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION}" | tee -a "${GITHUB_STEP_SUMMARY}"
           echo "=== dmg_config (runner) ==="
           grep -v '^PACKAGING_PATH=' dmg_config
 
@@ -91,16 +112,17 @@ jobs:
       - name: Build carta-backend (remote)
         if: ${{ inputs.build_backend }}
         run: |
-          # The script runs on the build Mac: $1 = folder, $2 = backend version override.
+          REMOTE_DIR_Q=$(printf '%q' "${CARTA_ELECTRON_REMOTE_DIR}")
+          # Replace the build Mac's generate_default_dmg_config.sh with this branch's copy (the
+          # first replaced one is kept as generate_default_dmg_config.sh.orig).
           ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
-            "/bin/zsh -l -s -- $(printf '%q ' "${CARTA_ELECTRON_REMOTE_DIR}" "${BACKEND_INPUT}")" <<'REMOTE'
+            "cd ${REMOTE_DIR_Q} && { [ -f generate_default_dmg_config.sh.orig ] || cp generate_default_dmg_config.sh generate_default_dmg_config.sh.orig; } && cat > generate_default_dmg_config.sh" \
+            < generate_default_dmg_config.sh
+          # The script runs on the build Mac: $1 = folder.
+          ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" "/bin/zsh -l -s -- ${REMOTE_DIR_Q}" <<'REMOTE'
           set -e
           cd "$1"
           sh generate_default_dmg_config.sh
-          perl -i -pe 's/^ARCH=.*/ARCH=arm64/' dmg_config
-          if [ -n "$2" ]; then
-            V="$2" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' dmg_config
-          fi
           rm -f carta-backend-arm64.tar.gz carta-backend/build/carta_backend
           # build_backend.sh only runs "git checkout" in an existing clone: fetch first and move a
           # branch (e.g. dev) to its latest origin commit, so the build is not of a stale branch.
@@ -149,14 +171,15 @@ jobs:
       # ── 7. Check the DMG ──────────────────────────────────────────────────
       - name: Check DMG
         run: |
-          . ./dmg_config
-          DMG="pack/dist/CARTA-${FRONTEND_VERSION}-arm64.dmg"
-          if [ ! -f "${DMG}" ]; then
-            echo "::error::DMG not found: ${DMG}"
+          # dev: CARTA-<frontend>-arm64.dmg, release: CARTA-arm64.dmg / CARTA-beta-arm64.dmg
+          DMGS=$(ls pack/dist/*.dmg 2>/dev/null)
+          if [ "$(printf '%s\n' "${DMGS}" | grep -c .)" != "1" ]; then
+            echo "::error::Expected one DMG in pack/dist"
             ls -lh pack/dist 2>/dev/null || echo "(no pack/dist)"
             exit 1
           fi
-          echo "DMG: ${DMG} ($(du -sh "${DMG}" | cut -f1))"
+          DMG=${DMGS}
+          echo "DMG: ${DMG} ($(du -sh "${DMG}" | cut -f1))" | tee -a "${GITHUB_STEP_SUMMARY}"
           # electron-builder notarizes and staples the app inside the DMG
           APP=$(ls -d pack/dist/mac-arm64/*.app | head -n 1)
           echo "App: ${APP}"
