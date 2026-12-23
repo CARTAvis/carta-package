@@ -21,11 +21,11 @@ on:
       frontend_version:
         description: "carta-frontend branch / tag / commit (empty: default in generate_default_dmg_config.sh)"
         required: false
-        default: ""
+        default: "dev"
       backend_version:
         description: "carta-backend branch / tag / commit (empty: default in generate_default_dmg_config.sh)"
         required: false
-        default: ""
+        default: "dev"
       build_backend:
         description: "Build carta-backend on the build Mac (off: reuse its existing carta-backend-arm64.tar.gz)"
         type: boolean
@@ -102,6 +102,15 @@ jobs:
             V="$2" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' dmg_config
           fi
           rm -f carta-backend-arm64.tar.gz carta-backend/build/carta_backend
+          # build_backend.sh only runs "git checkout" in an existing clone: fetch first and move a
+          # branch (e.g. dev) to its latest origin commit, so the build is not of a stale branch.
+          if [ -d carta-backend/.git ]; then
+            BV=$(grep '^BACKEND_VERSION=' dmg_config | cut -d= -f2-)
+            git -C carta-backend fetch --tags --force origin
+            if git -C carta-backend show-ref --verify --quiet "refs/remotes/origin/${BV}"; then
+              git -C carta-backend checkout -B "${BV}" "origin/${BV}"
+            fi
+          fi
           sh build_backend.sh
           # build_backend.sh does not stop on a failed make: check the result here.
           test -x carta-backend/build/carta_backend

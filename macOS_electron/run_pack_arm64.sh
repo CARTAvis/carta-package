@@ -48,10 +48,6 @@ cd ${PACKAGING_PATH}
 # clean carta dmg
 rm -rf ${PACKAGING_PATH}/CARTA-*.dmg
 
-# modify name and version in files/pack/package.json
-jq --arg name "$NAME" --arg version "$RELEASE_VERSION" --arg appid "$APP_ID" '.name = $name | .version = $version | .build.appId = $appid' files/pack/package.json > files/pack/package.json.tmp && mv files/pack/package.json.tmp files/pack/package.json
-jq --arg year "$YEAR" '.description = "\($year) CARTA Desktop"' files/pack/package.json > files/pack/package.json.tmp && mv files/pack/package.json.tmp files/pack/package.json
-
 
 ## prepare some necessary files
 if [ -d pack ]; then
@@ -118,7 +114,6 @@ if [ "${PREPARE_FRONTEND}" == "TRUE" ]; then
             echo "Building frontend ${FRONTEND_VERSION} in ${FRONTEND_IMAGE}..."
             FRONTEND_CONTAINER=$(docker create --platform linux/amd64 \
                 --env "FRONTEND_VERSION=$FRONTEND_VERSION" --env "NODE_VERSION=$NODE_VERSION" \
-                --env "RELEASE_VERSION=$RELEASE_VERSION" \
                 "$FRONTEND_IMAGE" bash -e -o pipefail -c '
                     workspace=$(mktemp -d)
                     cd "$workspace"
@@ -139,12 +134,8 @@ if [ "${PREPARE_FRONTEND}" == "TRUE" ]; then
                         exit 1
                     fi
                     export PATH="$(dirname "$node_path"):$PATH"
-                    # The frontend shows the version from its package.json, which says e.g.
-                    # 6.1.0-dev even at a release tag: set it to RELEASE_VERSION from dmg_config.
-                    if [ -n "$RELEASE_VERSION" ]; then
-                        npm pkg set version="$RELEASE_VERSION"
-                        echo "Frontend package.json version: $(npm pkg get version)"
-                    fi
+                    # keep package.json: its version is the version of the app
+                    cp package.json /tmp/carta-frontend-package.json
                     npm install
                     npm run build
                     test -s build/index.html
@@ -153,15 +144,33 @@ if [ "${PREPARE_FRONTEND}" == "TRUE" ]; then
             docker start -a "$FRONTEND_CONTAINER" || exit 1
             [ "$(docker wait "$FRONTEND_CONTAINER")" = "0" ] || exit 1
             docker cp "$FRONTEND_CONTAINER:/tmp/carta-frontend-build" "$FRONTEND_OUTPUT/build" || exit 1
+            docker cp "$FRONTEND_CONTAINER:/tmp/carta-frontend-package.json" "$FRONTEND_OUTPUT/package.json" || exit 1
 
             mkdir -p "$FRONTEND_DIR" || exit 1
             rm -rf "$FRONTEND_DIR/build" || exit 1
             mv "$FRONTEND_OUTPUT/build" "$FRONTEND_DIR/build" || exit 1
+            mv "$FRONTEND_OUTPUT/package.json" "$FRONTEND_DIR/package.json" || exit 1
         ) || exit 1
     fi
 
 fi
 cp -r ${PACKAGING_PATH}/package/build/* ${PACKAGING_PATH}/pack
+
+# The app version is always the version in carta-frontend's package.json (the one the frontend
+# shows), not RELEASE_VERSION from dmg_config.
+FRONTEND_PACKAGE_JSON=${PACKAGING_PATH}/package/package.json
+RELEASE_VERSION=$(jq -r '.version // empty' ${FRONTEND_PACKAGE_JSON} 2>/dev/null)
+if [ -z "${RELEASE_VERSION}" ]; then
+    echo "No version found in ${FRONTEND_PACKAGE_JSON}."
+    exit 1
+fi
+echo "App version (carta-frontend package.json): ${RELEASE_VERSION}"
+
+# set name, version, app id and description in the packaged package.json
+jq --arg name "$NAME" --arg version "$RELEASE_VERSION" --arg appid "$APP_ID" --arg year "$YEAR" \
+    '.name = $name | .version = $version | .build.appId = $appid | .description = "\($year) CARTA Desktop"' \
+    ${PACKAGING_PATH}/pack/package.json > ${PACKAGING_PATH}/pack/package.json.tmp \
+    && mv ${PACKAGING_PATH}/pack/package.json.tmp ${PACKAGING_PATH}/pack/package.json || exit 1
 
 # The frontend build ships config = {}, which overwrites files/pack/config copied above.
 # Without apiAddress the frontend keeps preferences, layouts, snippets and workspaces in the
