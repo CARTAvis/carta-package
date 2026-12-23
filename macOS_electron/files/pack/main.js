@@ -13,6 +13,8 @@ const { autoUpdater, CancellationToken } = require('electron-updater');
 const uuid = require('uuid');
 const getPortSync = require('find-free-port-sync');
 const homedir = os.homedir();
+const isBetaBuild = false;
+const cartaUserFolder = isBetaBuild ? '.carta-beta' : '.carta';
 
 let openFilePaths = [];
 let fileMode;
@@ -33,10 +35,10 @@ function startDownload() {
 
 app.allowRendererProcessReuse = true;
 
-// Function to read theme preference from ~/.carta/config/preferences.json
+// Function to read theme preference from ~/.carta(-beta)/config/preferences.json
 function getThemePreference() {
   try {
-    const preferencesPath = path.join(homedir, '.carta/config/preferences.json');
+    const preferencesPath = path.join(homedir, cartaUserFolder, 'config/preferences.json');
     if (fs.existsSync(preferencesPath)) {
       const preferences = JSON.parse(fs.readFileSync(preferencesPath, 'utf8'));
       return preferences.theme || 'auto';
@@ -398,11 +400,35 @@ function showUpdateDialog(info) {
 
 // Configure auto-updater
 
+// Folder where electron-updater keeps the downloaded update. electron-builder writes its
+// name into app-update.yml as "<package name, lowercased>-updater", so the stable CARTA
+// uses carta-updater and CARTA-beta uses carta-beta-updater: they never share a download.
+function getUpdaterPendingDir() {
+  let dirName = `${app.name.toLowerCase()}-updater`;
+  try {
+    const yml = fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
+    const m = yml.match(/^updaterCacheDirName:\s*(\S+)\s*$/m);
+    if (m) dirName = m[1];
+  } catch (e) {}
+  return path.join(homedir, 'Library/Caches', dirName, 'pending');
+}
+
 autoUpdater.setFeedURL({
   provider: 'github',
   owner: 'CARTAvis',
   repo: 'carta'
-}); 
+});
+
+// CARTA-beta follows the beta channel: it reads beta-mac.yml from the newest release on
+// CARTAvis/carta (pre-releases included). When the newest release is stable (e.g. v6.1.0),
+// that release has no beta-mac.yml, so electron-updater falls back to latest-mac.yml and
+// beta users are moved up to the stable version.
+// The stable CARTA keeps reading latest-mac.yml from the latest non-pre-release.
+if (isBetaBuild) {
+  autoUpdater.allowPrerelease = true;
+  autoUpdater.channel = 'beta';          // -> beta-mac.yml
+  autoUpdater.allowDowngrade = false;    // setting channel turns this on; keep it off
+}
 autoUpdater.autoDownload = false; // Don't auto-download, wait for user confirmation
 autoUpdater.autoInstallOnAppQuit = false; // We handle installation manually
 
@@ -464,7 +490,7 @@ autoUpdater.on('update-available', (info) => {
   console.log('Update available:', info.version);
 
   // Clear stale pending cache if it belongs to a different version
-  const pendingDir = path.join(homedir, 'Library/Caches/carta-updater/pending');
+  const pendingDir = getUpdaterPendingDir();
   const updateInfoPath = path.join(pendingDir, 'update-info.json');
   try {
     if (fs.existsSync(updateInfoPath)) {
@@ -604,7 +630,7 @@ autoUpdater.on('update-downloaded', (info) => {
 // Extract the downloaded zip and replace the app bundle in /Applications.
 // Returns the path of the installed .app bundle. Throws on failure.
 function installDownloadedUpdate(info) {
-  const cacheDir = path.join(homedir, 'Library/Caches/carta-updater/pending');
+  const cacheDir = getUpdaterPendingDir();
   const currentAppPath = path.resolve(__dirname, '../../..');
   const appsDir = path.dirname(currentAppPath);
   const tempDir = path.join(os.tmpdir(), 'carta-update-' + Date.now());
@@ -631,7 +657,15 @@ function installDownloadedUpdate(info) {
   if (!newAppName) throw new Error('No .app found in zip');
 
   const newAppSrc = path.join(tempDir, newAppName);
-  const newAppDest = path.join(appsDir, newAppName);
+  // Replace the bundle that is running now (e.g. /Applications/CARTA-beta.app), not
+  // whatever name the zip uses: a beta install that is offered the stable release
+  // (zip contains CARTA.app) must update CARTA-beta.app and leave CARTA.app alone.
+  const newAppDest = currentAppPath.endsWith('.app')
+    ? currentAppPath
+    : path.join(appsDir, newAppName);
+  if (isBetaBuild && path.basename(newAppDest) === 'CARTA.app') {
+    throw new Error(`Refusing to replace the stable CARTA.app from ${app.name} (${newAppDest})`);
+  }
   const stagedAppDest = `${newAppDest}.new-${Date.now()}`;
   const backupAppDest = `${newAppDest}.bak-${Date.now()}`;
 
@@ -1057,7 +1091,9 @@ const createWindow = exports.createWindow = () => {
     path.join(__dirname, 'carta-backend/bin/run.sh'),
     [cartaAuthToken, baseDirectory, String(backendPort), ...finalExtraArgs], 
     {
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // casa_data_autoupdate reads preferences.json from ~/$CARTA_USER_FOLDER
+      env: { ...process.env, CARTA_USER_FOLDER: cartaUserFolder }
     }
   );
 

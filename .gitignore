@@ -14,3 +14,10 @@
 /macOS_electron/pack
 /macOS_electron/package
 /macOS_electron/carta-backend
+/macOS_electron/carta-backend-arm64
+/macOS_electron/carta-backend-*.tar.gz
+/macOS_electron/carta-backend-zarr-arm64
+/macOS_electron/frontend-output.*
+# local signing scripts that may hold secrets: use pack_n_notarize_key.sh
+/macOS_electron/pack_n_notarize_pass.sh
+/macOS_electron/pack_n_notarize_nopass.sh

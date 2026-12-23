@@ -12,6 +12,10 @@ cd ${PACKAGING_PATH}
 # prepare backend
 echo "Preparing backend..."
 FOLDER_PREFIX=".carta"
+if [ "${BETA_RELEASE}" == "TRUE" ]; then
+    FOLDER_PREFIX=".carta-beta"   # CARTA-beta keeps its settings in ~/.carta-beta
+fi
+echo "User folder: ${FOLDER_PREFIX}"
 
 if [ ! -d /opt/casaroot-carta-casacore ]; then
     echo "CARTA casacore root directory not found. Please install carta-casacore with floating CASAROOT first."

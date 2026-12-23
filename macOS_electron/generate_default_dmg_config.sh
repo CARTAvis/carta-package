@@ -5,23 +5,24 @@ cat > dmg_config <<EOL
 #!/bin/bash
 
 EMSDK_PATH=~/carta_build/emsdk
-EMSDK_VERSION=4.0.6
-NODE_VERSION=22
+EMSDK_VERSION=7.0.1
+NODE_VERSION=24
 BIN_PATH=/usr/local/bin
 PACKAGING_PATH=$(pwd)
 
-# ARCH=$(arch)
+# ARCH=$(uname -m)
 ARCH=arm64
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
-FRONTEND_VERSION=v6.0.1
-BACKEND_VERSION=v6.0.1
+FRONTEND_VERSION=dev
+BACKEND_VERSION=dev
 
 RELEASE=FALSE
 
-# Release version, for naming the output
-RELEASE_VERSION=6.0.1
+# Release version for run_pack.sh. run_pack_arm64.sh ignores it: the app version is the
+# version in carta-frontend's package.json
+RELEASE_VERSION=v6.1.0-beta.1
 
 NPM_FRONTEND=FALSE
 
@@ -29,10 +30,10 @@ NPM_FRONTEND=FALSE
 BETA_RELEASE=TRUE
 
 # for debug purposes
-PREPARE_FRONTEND=TRUE
+PREPARE_FRONTEND=FALSE
 PREPARE_BACKEND=FALSE
 
-CLEAN_FRONTEND=TRUE
+CLEAN_FRONTEND=FALSE
 CLEAN_BACKEND=FALSE
 
 EOL
