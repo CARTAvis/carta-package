@@ -12,6 +12,7 @@ const WindowStateManager = require('electron-window-state-manager');
 const { autoUpdater, CancellationToken } = require('electron-updater');
 const uuid = require('uuid');
 const getPortSync = require('find-free-port-sync');
+const { saveDownloadsOneByOne } = require('./save-downloads');
 const homedir = os.homedir();
 
 let openFilePaths = [];
@@ -1041,6 +1042,7 @@ const createWindow = exports.createWindow = () => {
       }
       return callback(false);
     });
+    saveDownloadsOneByOne(session);
   }
 
   // Using the find-free-port-sync to find a free port for each carta-backend instance
