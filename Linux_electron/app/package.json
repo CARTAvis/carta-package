@@ -1,0 +1,40 @@
+{
+  "name": "carta",
+  "productName": "CARTA",
+  "version": "0.0.0",
+  "description": "Cube Analysis and Rendering Tool for Astronomy",
+  "homepage": "https://cartavis.org",
+  "repository": "https://github.com/CARTAvis/carta-package",
+  "author": "CARTA <support@carta.freshdesk.com>",
+  "license": "GPL-3.0-only",
+  "main": "main.js",
+  "desktopName": "carta-electron.desktop",
+  "private": true,
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1"
+  },
+  "dependencies": {
+    "electron-window-state": "^5.0.3",
+    "minimist": "^1.2.8"
+  },
+  "build": {
+    "appId": "org.carta.desktop",
+    "files": ["main.js", "arguments.js", "preload.js", "save-downloads.js", "desktop-entry.js"],
+    "toolsets": {"appimage": "1.0.3"},
+    "extraResources": [
+      {"from": "build/${arch}/carta-backend", "to": "carta-backend"},
+      {"from": "build/${arch}/frontend", "to": "frontend"}
+    ],
+    "linux": {
+      "target": "AppImage",
+      "category": "Science",
+      "executableName": "carta",
+      "syncDesktopName": true,
+      "icon": "icon.png",
+      "artifactName": "CARTA-${version}-linux-${arch}.${ext}",
+      "mimeTypes": ["application/fits", "image/fits"]
+    },
+    "publish": null
+  }
+}
