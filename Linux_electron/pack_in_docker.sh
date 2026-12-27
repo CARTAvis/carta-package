@@ -7,7 +7,7 @@ shift
 SRC=/src/Linux_electron
 
 mkdir /app && cd /app
-cp "$SRC"/app/{package.json,package-lock.json,main.js,arguments.js,save-downloads.js} .
+cp "$SRC"/app/{package.json,package-lock.json,main.js,arguments.js,save-downloads.js,desktop-entry.js} .
 cp /src/macOS_electron/files/pack/preload.js .
 cp /src/CARTA-AppImage-creator/carta.png icon.png
 

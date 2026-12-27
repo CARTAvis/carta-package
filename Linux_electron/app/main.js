@@ -6,12 +6,14 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const windowStateKeeper = require('electron-window-state');
 const { parseArguments } = require('./arguments');
+const desktopEntry = require('./desktop-entry');
 const { saveDownloadsOneByOne } = require('./save-downloads');
 
 const BACKEND_BIN = path.join(process.resourcesPath, 'carta-backend/bin');
 const FRONTEND_FOLDER = path.join(process.resourcesPath, 'frontend');
 const MANUAL_URL = 'https://carta.readthedocs.io/en/latest';
 const KILL_TIMEOUT_MS = 3000;
+const FIRST_IMAGE_TIMEOUT_S = 60;
 
 let args;
 try {
@@ -111,8 +113,9 @@ async function createWindow(files = []) {
 
   const url = pathToFileURL(path.join(FRONTEND_FOLDER, 'index.html'));
   const query = [`socketUrl=ws://localhost:${port}`, `token=${authToken}`];
-  // The frontend splits "files" at every comma, so a file with a comma in its name only opens on its own
-  if (files.length === 1) {
+  // The frontend splits "files" at every comma. If a name has one, open only the first file here and append the others
+  const appendOthers = files.length > 1 && files.some(file => file.includes(','));
+  if (files.length === 1 || appendOthers) {
     query.push(`file=${encodeURIComponent(files[0])}`);
   } else if (files.length > 1) {
     query.push(`files=${files.map(encodeURIComponent).join(',')}`);
@@ -122,6 +125,21 @@ async function createWindow(files = []) {
     window.webContents.openDevTools();
   }
   await window.loadURL(url.href);
+  if (appendOthers) {
+    await appendFiles(window.webContents, files.slice(1));
+  }
+}
+
+/** Appends images to the open ones, after the image that the window opens at the start if `waitForImage` is set. */
+function appendFiles(webContents, files, waitForImage = true) {
+  return webContents.executeJavaScript(`(async () => {
+    for (let i = 0; ${waitForImage} && i < ${FIRST_IMAGE_TIMEOUT_S * 10} && !window.app?.activeFrame; i++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    for (const file of ${JSON.stringify(files)}) {
+      await window.app?.appendFile(file);
+    }
+  })()`, true);
 }
 
 function openWindow(files) {
@@ -129,6 +147,28 @@ function openWindow(files) {
     console.error(err);
     dialog.showErrorBox('CARTA', `Could not open a CARTA window.\n${err.message}`);
   });
+}
+
+function toggleDesktopEntry(item) {
+  try {
+    if (!item.checked) {
+      desktopEntry.unregister();
+      return;
+    }
+    const canOpenFiles = desktopEntry.register(process.env.APPIMAGE, path.join(FRONTEND_FOLDER, 'carta_icon_128px.png'));
+    dialog.showMessageBox({
+      type: 'info',
+      message: 'CARTA is now in your applications menu.',
+      detail: (canOpenFiles
+        ? 'To open a FITS file from the file manager, right-click it and choose CARTA under "Open With". You can also make CARTA the default there.'
+        : 'File managers may not offer CARTA for FITS files, because update-desktop-database is missing. It is in the package desktop-file-utils.')
+        + '\n\nIf you move or rename the AppImage, turn this option off and on again.'
+    });
+  } catch (err) {
+    dialog.showErrorBox('CARTA', `Could not change the applications menu.\n${err.message}`);
+  } finally {
+    item.checked = desktopEntry.isRegistered();
+  }
 }
 
 Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -140,6 +180,14 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
       { role: 'togglefullscreen' },
       { role: 'toggleDevTools' },
       { label: 'CARTA User Manual', click: () => shell.openExternal(MANUAL_URL) },
+      {
+        label: 'Show in Applications Menu',
+        type: 'checkbox',
+        checked: desktopEntry.isRegistered(),
+        // Only the AppImage has a path that stays
+        visible: Boolean(process.env.APPIMAGE),
+        click: toggleDesktopEntry
+      },
       { type: 'separator' },
       { role: 'quit' }
     ]
@@ -149,11 +197,7 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
 
 // The preload script sends the paths of the files that the user drops on the window
 ipcMain.on('carta:open-dropped-files', (event, files) => {
-  event.sender.executeJavaScript(`(async () => {
-    for (const file of ${JSON.stringify(files)}) {
-      await window.app?.appendFile(file);
-    }
-  })()`, true).catch(err => console.error('Failed to open the dropped files:', err));
+  appendFiles(event.sender, files, false).catch(err => console.error('Failed to open the dropped files:', err));
 });
 
 app.whenReady().then(() => {

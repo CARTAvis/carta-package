@@ -21,7 +21,9 @@ const OWN_OPTIONS = ['port', 'frontend_folder', 'no_browser', 'enable_scripting'
  * backend options never do.
  */
 function parseArguments(argv, cwd = process.cwd()) {
-  const args = minimist(argv, {
+  // Remove them first: they take a value only after "=", but minimist would read the file in "--disable-gpu image.fits" as one
+  const ownArgv = argv.filter(arg => !/^--[^=-]+-/.test(arg));
+  const args = minimist(ownArgv, {
     boolean: [...BACKEND_FLAGS, 'inspect'],
     string: ['_'],
     alias: { h: 'help', v: 'version', p: 'port', t: 'omp_threads' }
@@ -31,7 +33,7 @@ function parseArguments(argv, cwd = process.cwd()) {
   const paths = args._.filter(Boolean).map(p => path.resolve(cwd, p.startsWith('file://') ? fileURLToPath(p) : p));
 
   const backendOptions = Object.entries(args)
-    .filter(([name, value]) => name.length > 1 && !name.includes('-') && !OWN_OPTIONS.includes(name) && value !== false)
+    .filter(([name, value]) => name.length > 1 && !OWN_OPTIONS.includes(name) && value !== false)
     .map(([name, value]) => (value === true ? `--${name}` : `--${name}=${value}`));
 
   const result = {

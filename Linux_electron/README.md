@@ -32,6 +32,9 @@ tar xzf CARTA-6.0.1-linux-x86_64.tgz
   their name, such as `--ozone-platform=x11`, go to Chromium only.
 - The system must have the libraries that Electron needs (GTK 3, NSS, ALSA, GBM) and `libcurl.so.4`, which the backend
   needs. Desktop distributions usually have them.
+- To open FITS files from the file manager, start CARTA and turn on **CARTA > Show in Applications Menu**. CARTA is then
+  under "Open With" for FITS files. It writes only to `~/.local/share`. Turn it off and on again after you move or rename
+  the AppImage. The path of the AppImage must not contain `%`.
 - FUSE 2 is not needed. Without any FUSE, such as in a container, set `APPIMAGE_EXTRACT_AND_RUN=1`.
 - The Chromium sandbox is on where the system allows unprivileged user namespaces. Elsewhere the AppImage starts
   without it.
@@ -44,6 +47,7 @@ tar xzf CARTA-6.0.1-linux-x86_64.tgz
 | `pack_in_docker.sh` | Collects the files and runs electron-builder, in the container |
 | `extract_appimage.sh` | Extracts an AppImage of any architecture |
 | `app/main.js`, `app/arguments.js` | The Electron app |
+| `app/desktop-entry.js` | Adds CARTA to the applications menu and to "Open With" |
 | `app/save-downloads.js` | Asks where to save each exported file, one at a time |
 | `app/run.sh` | Starts the backend with its libraries and measures data |
 

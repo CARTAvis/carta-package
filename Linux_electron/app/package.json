@@ -8,7 +8,7 @@
   "author": "CARTA <support@carta.freshdesk.com>",
   "license": "GPL-3.0-only",
   "main": "main.js",
-  "desktopName": "carta.desktop",
+  "desktopName": "carta-electron.desktop",
   "private": true,
   "devDependencies": {
     "electron": "45.5.0",
@@ -20,7 +20,7 @@
   },
   "build": {
     "appId": "org.carta.desktop",
-    "files": ["main.js", "arguments.js", "preload.js", "save-downloads.js"],
+    "files": ["main.js", "arguments.js", "preload.js", "save-downloads.js", "desktop-entry.js"],
     "toolsets": {"appimage": "1.0.3"},
     "extraResources": [
       {"from": "build/${arch}/carta-backend", "to": "carta-backend"},
@@ -33,9 +33,7 @@
       "syncDesktopName": true,
       "icon": "icon.png",
       "artifactName": "CARTA-${version}-linux-${arch}.${ext}",
-      "fileAssociations": [
-        {"ext": ["fits", "fit", "fts"], "name": "FITS Image", "mimeType": "image/fits"}
-      ]
+      "mimeTypes": ["application/fits", "image/fits"]
     },
     "publish": null
   }
