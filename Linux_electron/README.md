@@ -44,6 +44,7 @@ tar xzf CARTA-6.0.1-linux-x86_64.tgz
 | `pack_in_docker.sh` | Collects the files and runs electron-builder, in the container |
 | `extract_appimage.sh` | Extracts an AppImage of any architecture |
 | `app/main.js`, `app/arguments.js` | The Electron app |
+| `app/save-downloads.js` | Asks where to save each exported file, one at a time |
 | `app/run.sh` | Starts the backend with its libraries and measures data |
 
 `preload.js` and the frontend `config` are shared with `macOS_electron`. Unlike the macOS app, this one does not check for

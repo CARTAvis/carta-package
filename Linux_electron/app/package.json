@@ -20,7 +20,7 @@
   },
   "build": {
     "appId": "org.carta.desktop",
-    "files": ["main.js", "arguments.js", "preload.js"],
+    "files": ["main.js", "arguments.js", "preload.js", "save-downloads.js"],
     "toolsets": {"appimage": "1.0.3"},
     "extraResources": [
       {"from": "build/${arch}/carta-backend", "to": "carta-backend"},

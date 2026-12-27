@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
 const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const net = require('net');
@@ -6,6 +6,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const windowStateKeeper = require('electron-window-state');
 const { parseArguments } = require('./arguments');
+const { saveDownloadsOneByOne } = require('./save-downloads');
 
 const BACKEND_BIN = path.join(process.resourcesPath, 'carta-backend/bin');
 const FRONTEND_FOLDER = path.join(process.resourcesPath, 'frontend');
@@ -155,7 +156,11 @@ ipcMain.on('carta:open-dropped-files', (event, files) => {
   })()`, true).catch(err => console.error('Failed to open the dropped files:', err));
 });
 
-app.whenReady().then(() => openWindow(args.files));
+app.whenReady().then(() => {
+  // All windows share this session
+  saveDownloadsOneByOne(session.defaultSession);
+  openWindow(args.files);
+});
 
 app.on('window-all-closed', () => app.quit());
 
