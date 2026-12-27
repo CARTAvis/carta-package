@@ -8,6 +8,7 @@ const windowStateKeeper = require('electron-window-state');
 const { parseArguments } = require('./arguments');
 const desktopEntry = require('./desktop-entry');
 const { saveDownloadsOneByOne } = require('./save-downloads');
+const { canUpdate, checkForUpdates } = require('./updater');
 
 const BACKEND_BIN = path.join(process.resourcesPath, 'carta-backend/bin');
 const FRONTEND_FOLDER = path.join(process.resourcesPath, 'frontend');
@@ -33,6 +34,7 @@ if (args.help || args.version) {
 
 const authToken = crypto.randomUUID();
 const backends = new Set();
+let hasCheckedForUpdates = false;
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -101,7 +103,13 @@ async function createWindow(files = []) {
   // The frontend asks for confirmation before it unloads. Electron shows no such dialog, and only ignores the close
   window.webContents.on('will-prevent-unload', event => event.preventDefault());
 
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => {
+    window.show();
+    if (!hasCheckedForUpdates) {
+      hasCheckedForUpdates = true;
+      checkForUpdates(window, false);
+    }
+  });
   window.once('closed', () => stopBackend(backend));
 
   backend.once('error', err => dialog.showErrorBox('CARTA backend', `Could not start the backend.\n${err.message}`));
@@ -179,6 +187,11 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
       { type: 'separator' },
       { role: 'togglefullscreen' },
       { role: 'toggleDevTools' },
+      {
+        label: 'Check for Updates...',
+        visible: canUpdate(),
+        click: (_item, window) => window && checkForUpdates(window, true)
+      },
       { label: 'CARTA User Manual', click: () => shell.openExternal(MANUAL_URL) },
       {
         label: 'Show in Applications Menu',

@@ -13,19 +13,38 @@ You need [Docker](https://www.docker.com/). An x86_64 or an arm64 host, Linux or
 ./pack.sh 6.0.1 x86_64           # only one
 ```
 
-The packages are written to `dist/`, each as an AppImage and as a `.tgz` that holds it. Give users the `.tgz`: a download or a
-copy often drops the executable permission of a bare AppImage, and then a double-click does nothing.
+The packages are written to `dist/<version>/`, each as an AppImage and as a `.tgz` that holds it. Give users the `.tgz`: a
+download or a copy often drops the executable permission of a bare AppImage, and then a double-click does nothing.
 
 Nothing is compiled. The backend, its libraries, the measures data and the frontend come from the CARTA AppImage of that
 version, which `pack.sh` downloads from the [CARTA releases](https://github.com/CARTAvis/carta/releases). To package
 another build, make its AppImage with `CARTA-AppImage-creator`, put it at
 `downloads/<version>/carta-<x86_64|aarch64>.AppImage`, and run `./pack.sh <version> <architecture>`.
 
+### Release
+
+Upload all the files in `dist/<version>/` to the CARTA release `v<version>`, with their names unchanged:
+
+- `CARTA-linux-x86_64.tgz` and `CARTA-linux-arm64.tgz`, for users to download.
+- `CARTA-linux-x86_64.AppImage`, `CARTA-linux-arm64.AppImage`, `latest-linux.yml` and `latest-linux-arm64.yml`, for the
+  update inside the app. The `.yml` files hold the version and the checksums, so always upload them together with the
+  AppImages of the same build. Without them, the app finds no update.
+
+To test an update without a release, package an old and a new version with `UPDATE_URL=http://127.0.0.1:8099 ./pack.sh ...`,
+and serve the folder of the new version at that address.
+
+### Update
+
+At the start, the app looks for a newer CARTA release and offers to install it. The user can also choose
+**CARTA > Check for Updates...**. The new AppImage replaces the old one under the same name, so avoid a version in the file
+name. If the user cannot write to the folder of the AppImage, the app offers the download page instead. Set
+`CARTA_DISABLE_UPDATE_CHECK=1` to turn off the check at the start.
+
 ### Run
 
 ```
-tar xzf CARTA-6.0.1-linux-x86_64.tgz
-./CARTA-6.0.1-linux-x86_64.AppImage [options] [folder or images]
+tar xzf CARTA-linux-x86_64.tgz
+./CARTA-linux-x86_64.AppImage [options] [folder or images]
 ```
 
 - The options are those of `carta_backend` (see `--help`), and `--inspect` to open the DevTools. Options with a hyphen in
@@ -47,9 +66,9 @@ tar xzf CARTA-6.0.1-linux-x86_64.tgz
 | `pack_in_docker.sh` | Collects the files and runs electron-builder, in the container |
 | `extract_appimage.sh` | Extracts an AppImage of any architecture |
 | `app/main.js`, `app/arguments.js` | The Electron app |
+| `app/updater.js` | Finds, downloads and installs updates |
 | `app/desktop-entry.js` | Adds CARTA to the applications menu and to "Open With" |
 | `app/save-downloads.js` | Asks where to save each exported file, one at a time |
 | `app/run.sh` | Starts the backend with its libraries and measures data |
 
-`preload.js` and the frontend `config` are shared with `macOS_electron`. Unlike the macOS app, this one does not check for
-updates.
+`preload.js` and the frontend `config` are shared with `macOS_electron`.
