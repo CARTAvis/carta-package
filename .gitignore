@@ -14,3 +14,7 @@
 /macOS_electron/pack
 /macOS_electron/package
 /macOS_electron/carta-backend
+
+/Linux_electron/downloads
+/Linux_electron/dist
+/Linux_electron/app/node_modules

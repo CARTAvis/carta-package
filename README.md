@@ -3,6 +3,7 @@
 It includes:
 
 - macOS Electron version
+- Linux Electron version
 - Linux AppImages
 - RPM spec files
 - Flatpak version
