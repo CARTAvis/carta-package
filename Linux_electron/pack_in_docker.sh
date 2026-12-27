@@ -7,10 +7,13 @@ shift
 SRC=/src/Linux_electron
 
 mkdir /app && cd /app
-cp "$SRC"/app/{package.json,package-lock.json,main.js,arguments.js,save-downloads.js,desktop-entry.js} .
+cp "$SRC"/app/{package.json,package-lock.json,main.js,arguments.js,save-downloads.js,desktop-entry.js,updater.js} .
 cp /src/macOS_electron/files/pack/preload.js .
 cp /src/CARTA-AppImage-creator/carta.png icon.png
 
+if [ -n "${UPDATE_URL:-}" ]; then
+    npm pkg set --json "build.publish={\"provider\":\"generic\",\"url\":\"$UPDATE_URL\"}"
+fi
 npm ci --no-audit --no-fund &
 pids=($!)
 
@@ -38,8 +41,9 @@ done
 for pid in "${pids[@]}"; do wait "$pid"; done
 pids=()
 
-npx electron-builder --linux "${FLAGS[@]}" -c.extraMetadata.version="$VERSION" -c.directories.output=/tmp/dist
-cp /tmp/dist/*.AppImage /dist/
+npx electron-builder --linux "${FLAGS[@]}" --publish never -c.extraMetadata.version="$VERSION" -c.directories.output=/tmp/dist
+# The app looks for an update in latest-linux*.yml
+cp /tmp/dist/*.AppImage /tmp/dist/latest-linux*.yml /dist/
 
 # A download or a copy often drops the executable permission of an AppImage. A .tgz keeps it
 cd /tmp/dist

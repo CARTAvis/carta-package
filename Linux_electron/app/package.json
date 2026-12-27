@@ -15,12 +15,13 @@
     "electron-builder": "26.18.1"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "electron-window-state": "^5.0.3",
     "minimist": "^1.2.8"
   },
   "build": {
     "appId": "org.carta.desktop",
-    "files": ["main.js", "arguments.js", "preload.js", "save-downloads.js", "desktop-entry.js"],
+    "files": ["main.js", "arguments.js", "preload.js", "save-downloads.js", "desktop-entry.js", "updater.js"],
     "toolsets": {"appimage": "1.0.3"},
     "extraResources": [
       {"from": "build/${arch}/carta-backend", "to": "carta-backend"},
@@ -32,9 +33,9 @@
       "executableName": "carta",
       "syncDesktopName": true,
       "icon": "icon.png",
-      "artifactName": "CARTA-${version}-linux-${arch}.${ext}",
+      "artifactName": "CARTA-linux-${arch}.${ext}",
       "mimeTypes": ["application/fits", "image/fits"]
     },
-    "publish": null
+    "publish": {"provider": "github", "owner": "CARTAvis", "repo": "carta"}
   }
 }
