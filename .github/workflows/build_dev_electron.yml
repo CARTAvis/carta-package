@@ -8,8 +8,8 @@ name: Build CARTA macOS Electron (arm64)
 # The build Mac is NOT named in this repository. Set these on the runner machine, e.g. in the
 # runner's .env file (<runner dir>/.env, then restart the runner service):
 #   CARTA_ELECTRON_REMOTE      SSH destination of the build Mac, e.g. user@host or a ~/.ssh/config alias
-#   CARTA_ELECTRON_REMOTE_DIR  macOS_electron folder on the build Mac (holds generate_default_dmg_config.sh,
-#                              build_backend.sh and cp_libs.sh)
+#   CARTA_ELECTRON_REMOTE_DIR  macOS_electron folder on the build Mac; each run copies this commit's
+#                              BUILD_SCRIPTS (below) into it before building
 # The runner user needs key-based SSH access to it (no password prompt, host key already known).
 #
 # Signing / notarization uses pack_n_notarize_key.sh: the secrets live in the runner's login
@@ -59,6 +59,7 @@ jobs:
       FRONTEND_INPUT: ${{ inputs.frontend_version }}
       BACKEND_INPUT: ${{ inputs.backend_version }}
       SSH_OPTS: -o BatchMode=yes -o ServerAliveInterval=60 -o ServerAliveCountMax=10
+      BUILD_SCRIPTS: generate_default_dmg_config.sh build_backend.sh cp_libs.sh check_backend.sh
 
     steps:
       # ── 1. Checkout carta-package ─────────────────────────────────────────
@@ -80,6 +81,19 @@ jobs:
       # ── 3. Generate dmg_config on this runner ─────────────────────────────
       - name: Generate dmg_config
         run: |
+          # A version is a branch, tag or commit: letters, digits and . _ / - only, in a form git
+          # accepts as a ref name. It ends up in shell scripts sourced here and on the build Mac,
+          # so nothing else (spaces, quotes, $, ;, ...) is let through.
+          check_version() {
+            local name=$1 val=$2
+            if ! [[ "${val}" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "${val}" == -* ]] \
+                || ! git check-ref-format --allow-onelevel "${val}"; then
+              echo "::error::${name} '${val}' is not a valid branch, tag or commit name."
+              exit 1
+            fi
+          }
+          [ -z "${FRONTEND_INPUT}" ] || check_version frontend_version "${FRONTEND_INPUT}"
+          [ -z "${BACKEND_INPUT}" ] || check_version backend_version "${BACKEND_INPUT}"
           # Version inputs are written into generate_default_dmg_config.sh itself, so the copy
           # sent to the build Mac in the next step generates the same versions.
           if [ -n "${FRONTEND_INPUT}" ]; then
@@ -94,6 +108,10 @@ jobs:
           perl -i -pe 's/^PREPARE_FRONTEND=.*/PREPARE_FRONTEND=TRUE/'  dmg_config
           # never compile here: run_pack_arm64.sh fetches the arm64 backend from the build Mac
           perl -i -pe 's/^PREPARE_BACKEND=.*/PREPARE_BACKEND=FALSE/'   dmg_config
+          # also the versions set in generate_default_dmg_config.sh itself (e.g. on a release branch)
+          for key in FRONTEND_VERSION BACKEND_VERSION; do
+            check_version "${key}" "$(grep "^${key}=" dmg_config | cut -d= -f2-)"
+          done
           for key in RELEASE BETA_RELEASE; do
             val=$(grep "^${key}=" dmg_config | cut -d= -f2-)
             if [ "${val}" != "TRUE" ] && [ "${val}" != "FALSE" ]; then
@@ -113,55 +131,118 @@ jobs:
         if: ${{ inputs.build_backend }}
         run: |
           REMOTE_DIR_Q=$(printf '%q' "${CARTA_ELECTRON_REMOTE_DIR}")
-          # Replace the build Mac's generate_default_dmg_config.sh with this branch's copy (the
-          # first replaced one is kept as generate_default_dmg_config.sh.orig).
-          ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
-            "cd ${REMOTE_DIR_Q} && { [ -f generate_default_dmg_config.sh.orig ] || cp generate_default_dmg_config.sh generate_default_dmg_config.sh.orig; } && cat > generate_default_dmg_config.sh" \
-            < generate_default_dmg_config.sh
+          # Copy this commit's build scripts over the build Mac's copies (the first time a file
+          # is replaced, the old one is kept as <name>.orig).
+          COPYFILE_DISABLE=1 tar -cf - ${BUILD_SCRIPTS} | ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
+            "cd ${REMOTE_DIR_Q} && for f in ${BUILD_SCRIPTS}; do if [ -f \$f ] && [ ! -f \$f.orig ]; then cp \$f \$f.orig; fi; done && tar -xf -"
           # The script runs on the build Mac: $1 = folder.
-          ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" "/bin/zsh -l -s -- ${REMOTE_DIR_Q}" <<'REMOTE'
+          ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" "/bin/zsh -l -s -- ${REMOTE_DIR_Q} ${BUILD_SCRIPTS}" <<'REMOTE'
           set -e
           cd "$1"
+          shift
+          SCRIPTS=("$@")
           sh generate_default_dmg_config.sh
-          rm -f carta-backend-arm64.tar.gz carta-backend/build/carta_backend
+          cfg() { grep "^$1=" dmg_config | cut -d= -f2-; }
+          BV=$(cfg BACKEND_VERSION)
+          BETA=$(cfg BETA_RELEASE)
+          B=carta-backend/build
+          rm -f carta-backend-arm64.tar.gz carta-backend-arm64.tar.gz.sha256 ${B}/carta_backend ${B}/build-info.txt
           # build_backend.sh only runs "git checkout" in an existing clone: fetch first and move a
           # branch (e.g. dev) to its latest origin commit, so the build is not of a stale branch.
           if [ -d carta-backend/.git ]; then
-            BV=$(grep '^BACKEND_VERSION=' dmg_config | cut -d= -f2-)
             git -C carta-backend fetch --tags --force origin
             if git -C carta-backend show-ref --verify --quiet "refs/remotes/origin/${BV}"; then
               git -C carta-backend checkout -B "${BV}" "origin/${BV}"
             fi
           fi
           sh build_backend.sh
-          # build_backend.sh does not stop on a failed make: check the result here.
-          test -x carta-backend/build/carta_backend
-          test -n "$(ls carta-backend/build/libs)"
+
+          # The commit built must be the one BACKEND_VERSION names (branch on origin, tag or commit).
+          HEAD_COMMIT=$(git -C carta-backend rev-parse HEAD)
+          EXPECTED=$(git -C carta-backend rev-parse --verify -q "origin/${BV}^{commit}" \
+            || git -C carta-backend rev-parse --verify -q "${BV}^{commit}" || true)
+          if [ "${HEAD_COMMIT}" != "${EXPECTED}" ]; then
+            echo "carta-backend is at ${HEAD_COMMIT}, but ${BV} is '${EXPECTED}'"
+            exit 1
+          fi
+          # Submodules at the commits recorded in carta-backend ("-" not checked out, "+" other commit).
+          if git -C carta-backend submodule status | grep -q '^[-+U]'; then
+            git -C carta-backend submodule status
+            echo "carta-backend submodules are not at the recorded commits"
+            exit 1
+          fi
+          # Settings cmake actually used.
+          cache() { grep "^$1:" "${B}/CMakeCache.txt" | cut -d= -f2-; }
+          PREFIX=$(cache CartaUserFolderPrefix)
+          if [ "${BETA}" = "TRUE" ]; then WANT=.carta-beta; else WANT=.carta; fi
+          if [ "${PREFIX}" != "${WANT}" ]; then
+            echo "CartaUserFolderPrefix is '${PREFIX}', expected ${WANT} (BETA_RELEASE=${BETA})"
+            exit 1
+          fi
+          # The executable: arm64, user folder compiled in, libraries all in libs/.
+          bash check_backend.sh "${B}" "${BETA}"
+
+          # build-info.txt goes into the tarball, so this record travels with the files it describes.
+          {
+            echo "ARCH=$(cfg ARCH)"
+            echo "BACKEND_VERSION=${BV}"
+            echo "BETA_RELEASE=${BETA}"
+            echo "BACKEND_COMMIT=${HEAD_COMMIT}"
+            echo "BACKEND_DESCRIBE=$(git -C carta-backend describe --tags --always)"
+            echo "USER_FOLDER_PREFIX=${PREFIX}"
+            echo "CMAKE_BUILD_TYPE=$(cache CMAKE_BUILD_TYPE)"
+            echo "DEPLOYMENT_TYPE=$(cache DEPLOYMENT_TYPE)"
+            echo "CARTA_CASACORE_ROOT=$(cache CARTA_CASACORE_ROOT)"
+            for f in "${SCRIPTS[@]}"; do
+              echo "SHA256_${f}=$(shasum -a 256 "${f}" | awk '{print $1}')"
+            done
+            echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "MACOS=$(sw_vers -productVersion)"
+            echo "CMAKE=$(cmake --version | head -n 1)"
+            echo "CLANG=$(clang --version | head -n 1)"
+          } > "${B}/build-info.txt"
           # libuSockets.a is a static library linked into carta_backend: not needed at run time.
-          tar -zcvf carta-backend-arm64.tar.gz carta-backend/build/carta_backend carta-backend/build/libs/
-          echo "=== dmg_config (build Mac) ==="
-          grep -E '^(ARCH|BACKEND_VERSION|BETA_RELEASE)=' dmg_config
-          echo "=== carta_backend git ==="
-          git -C carta-backend describe --tags --always
+          tar -zcvf carta-backend-arm64.tar.gz ${B}/carta_backend ${B}/libs/ ${B}/build-info.txt
+          shasum -a 256 carta-backend-arm64.tar.gz > carta-backend-arm64.tar.gz.sha256
+          echo "=== build-info.txt ==="
+          cat "${B}/build-info.txt"
           REMOTE
 
-      # ── 5. Check that both sides used the same settings ───────────────────
-      - name: Compare runner / build Mac settings
+      # ── 5. Check the backend tarball against this runner's settings ───────
+      # Reads build-info.txt from the tarball on the build Mac (also when build_backend is off and
+      # an earlier tarball is reused).
+      - name: Check backend build info
         run: |
-          REMOTE_CFG=$(ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
-            "cat $(printf '%q' "${CARTA_ELECTRON_REMOTE_DIR}")/dmg_config")
+          REMOTE_DIR_Q=$(printf '%q' "${CARTA_ELECTRON_REMOTE_DIR}")
+          INFO=$(ssh ${SSH_OPTS} "${CARTA_ELECTRON_REMOTE}" \
+            "cd ${REMOTE_DIR_Q} && tar -xzOf carta-backend-arm64.tar.gz carta-backend/build/build-info.txt" || true)
+          if [ -z "${INFO}" ]; then
+            echo "::error::No build-info.txt in the build Mac's carta-backend-arm64.tar.gz. Run with build_backend on."
+            exit 1
+          fi
+          info() { printf '%s\n' "${INFO}" | grep "^$1=" | cut -d= -f2-; }
           status=0
           # BETA_RELEASE decides the user folder compiled into carta_backend (~/.carta vs ~/.carta-beta)
           # and must match what main.js is packaged with.
           for key in ARCH BACKEND_VERSION BETA_RELEASE; do
             local_val=$(grep "^${key}=" dmg_config | cut -d= -f2-)
-            remote_val=$(printf '%s\n' "${REMOTE_CFG}" | grep "^${key}=" | cut -d= -f2-)
-            echo "${key}: runner=${local_val} build-mac=${remote_val}"
+            remote_val=$(info "${key}")
+            echo "${key}: runner=${local_val} backend=${remote_val}"
             if [ "${local_val}" != "${remote_val}" ]; then
-              echo "::error::${key} differs between the runner and the build Mac."
+              echo "::error::${key} of the backend tarball differs from this runner's dmg_config."
               status=1
             fi
           done
+          # The backend must have been built by this commit's scripts.
+          for f in ${BUILD_SCRIPTS}; do
+            local_sum=$(shasum -a 256 "${f}" | awk '{print $1}')
+            if [ "$(info "SHA256_${f}")" != "${local_sum}" ]; then
+              echo "::error::The backend was built with a different ${f} than this commit's. Run with build_backend on."
+              status=1
+            fi
+          done
+          echo "Backend: $(info BACKEND_DESCRIBE) ($(info BACKEND_COMMIT)), user folder $(info USER_FOLDER_PREFIX), built $(info BUILT_AT)" \
+            | tee -a "${GITHUB_STEP_SUMMARY}"
           exit ${status}
 
       # ── 6. Fetch backend, build frontend, package, sign and notarize ──────

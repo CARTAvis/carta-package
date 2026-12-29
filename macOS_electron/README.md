@@ -24,7 +24,7 @@ sudo make install
    - `EMSDK_PATH` is required if you are building the frontend from source.
    - `BACKGROUND_FIGURE` is the background image for the DMG installer. It should be a TIFF, PNG, and JPEG file. The figure should be under the `/files/build` folder.
 
-2. **Run the `run_pack.sh` script**:
+2. **Run the `run_pack_arm64.sh` script** (arm64 only):
    - This script will build/prepare the carta-frontend and carta-backend, copy necessary files and libs, package them, and create the DMG.
    - The script should execute on a Mac that can run the notarization process if you want to stamp the DMG.
    - Copy built `carta-backend` from other architectures (e.g., Intel x86) to the packaging folder and do the following packaging and notarizing process.

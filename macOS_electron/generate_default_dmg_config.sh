@@ -20,8 +20,8 @@ BACKEND_VERSION=dev
 
 RELEASE=FALSE
 
-# Release version for run_pack.sh. run_pack_arm64.sh ignores it: the app version is the
-# version in carta-frontend's package.json
+# Not used by run_pack_arm64.sh: the app version is the version in carta-frontend's
+# package.json
 RELEASE_VERSION=v6.1.0-beta.1
 
 NPM_FRONTEND=FALSE

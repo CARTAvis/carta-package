@@ -20,9 +20,9 @@
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
-nvm use 22
 
 source ./dmg_config
+nvm use "${NODE_VERSION}" || exit 1
 
 NOTARY_PROFILE=${NOTARY_PROFILE:-carta-notarize}
 CODESIGN_ITEM=${CODESIGN_ITEM:-carta-codesign}
@@ -80,8 +80,7 @@ export DEBUG=@electron/notarize*
 export CSC_PARALLELIZATION=false
 # notarize setting #
 
-npm install
-npm install -g electron-builder
+npm install || exit 1
 
 
 if [ $ARCH == "arm64" ]; then

@@ -251,9 +251,10 @@ if [ "${PREPARE_BACKEND}" == "TRUE" ]; then
     BACKEND_BUILD_DIR=${PACKAGING_PATH}/carta-backend/build
 fi
 
-# Prebuilt backend (PREPARE_BACKEND=FALSE): carta-backend-arm64.tar.gz made on the arm64 build Mac with
-#   tar -zcvf carta-backend-arm64.tar.gz carta-backend/build/carta_backend carta-backend/build/libs/
-# It is fetched with scp when CARTA_ELECTRON_REMOTE (user@host or ssh alias) and
+# Prebuilt backend (PREPARE_BACKEND=FALSE): carta-backend-arm64.tar.gz made on the arm64 build Mac
+# (see build_dev_electron.yml) with carta-backend/build/{carta_backend,libs/,build-info.txt} and a
+# carta-backend-arm64.tar.gz.sha256 next to it.
+# Both are fetched with scp when CARTA_ELECTRON_REMOTE (user@host or ssh alias) and
 # CARTA_ELECTRON_REMOTE_DIR (folder of the tarball) are set, e.g. in the GitHub runner's .env;
 # otherwise a carta-backend-arm64.tar.gz already in ${PACKAGING_PATH} is used.
 # The archive holds carta-backend/build/..., unpacked here as carta-backend-arm64/build/...
@@ -261,32 +262,28 @@ if [ "${PREPARE_BACKEND}" != "TRUE" ]; then
     BACKEND_TARBALL=${PACKAGING_PATH}/carta-backend-arm64.tar.gz
     if [ -n "${CARTA_ELECTRON_REMOTE}" ] && [ -n "${CARTA_ELECTRON_REMOTE_DIR}" ]; then
         echo "Fetching carta-backend-arm64.tar.gz from the build Mac..."
-        rm -f ${BACKEND_TARBALL}
+        rm -f ${BACKEND_TARBALL} ${BACKEND_TARBALL}.sha256
         scp -q -o BatchMode=yes "${CARTA_ELECTRON_REMOTE}:${CARTA_ELECTRON_REMOTE_DIR}/carta-backend-arm64.tar.gz" ${BACKEND_TARBALL} || exit 1
+        scp -q -o BatchMode=yes "${CARTA_ELECTRON_REMOTE}:${CARTA_ELECTRON_REMOTE_DIR}/carta-backend-arm64.tar.gz.sha256" ${BACKEND_TARBALL}.sha256 || exit 1
     fi
     if [ -f ${BACKEND_TARBALL} ]; then
+        if [ -f ${BACKEND_TARBALL}.sha256 ]; then
+            (cd ${PACKAGING_PATH} && shasum -a 256 -c carta-backend-arm64.tar.gz.sha256) || {
+                echo "carta-backend-arm64.tar.gz does not match carta-backend-arm64.tar.gz.sha256."
+                exit 1
+            }
+        fi
         echo "Unpacking ${BACKEND_TARBALL} into carta-backend-arm64..."
         rm -rf ${PACKAGING_PATH}/carta-backend-arm64
         mkdir -p ${PACKAGING_PATH}/carta-backend-arm64
         tar -xzf ${BACKEND_TARBALL} -C ${PACKAGING_PATH}/carta-backend-arm64 --strip-components=1 || exit 1
     fi
-
-    if [ ! -x ${BACKEND_BUILD_DIR}/carta_backend ] || [ ! -d ${BACKEND_BUILD_DIR}/libs ]; then
-        echo "No prebuilt backend in ${BACKEND_BUILD_DIR} (carta_backend + libs)."
-        exit 1
+    if [ -f ${BACKEND_BUILD_DIR}/build-info.txt ]; then
+        echo "=== carta-backend build-info.txt ==="
+        cat ${BACKEND_BUILD_DIR}/build-info.txt
     fi
-    if ! file ${BACKEND_BUILD_DIR}/carta_backend | grep -q arm64; then
-        echo "${BACKEND_BUILD_DIR}/carta_backend is not an arm64 executable."
-        exit 1
-    fi
-    # every non-system library must come from the bundled libs folder (see cp_libs.sh)
-    BAD_LIBS=$(otool -L ${BACKEND_BUILD_DIR}/carta_backend | tail -n +2 | awk '{print $1}' \
-        | grep -v -E '^(/usr/lib/|/System/|@executable_path/\.\./libs/)')
-    if [ -n "${BAD_LIBS}" ]; then
-        echo "carta_backend links to libraries outside libs/:"
-        echo "${BAD_LIBS}"
-        exit 1
-    fi
+    # arm64, user folder matching BETA_RELEASE, every non-system library in libs/
+    bash ${PACKAGING_PATH}/check_backend.sh ${BACKEND_BUILD_DIR} ${BETA_RELEASE} || exit 1
 fi
 
 echo "Copying backend from ${BACKEND_BUILD_DIR} (user folder ${FOLDER_PREFIX})..."
@@ -312,7 +309,9 @@ SRC_BASE=${NAME}-${RELEASE_VERSION#v}${SUFFIX}
 if [ $RELEASE = "TRUE" ]; then
     OUT_BASE=${NAME}-$ARCH
 else
-    OUT_BASE=CARTA-${FRONTEND_VERSION}-$ARCH
+    # a branch name like posh/cd_electron would put "/" in the file name: keep only the part
+    # after the last "/" (CARTA-cd_electron-arm64.dmg)
+    OUT_BASE=CARTA-${FRONTEND_VERSION##*/}-$ARCH
 fi
 
 # escape a file name for use as a literal in a sed regex
@@ -324,8 +323,13 @@ if [ -f ./${SRC_BASE}.dmg ]; then
     for pair in "${SRC_BASE}.dmg:${OUT_BASE}.dmg" "${SRC_BASE}-mac.zip:${OUT_BASE}-mac.zip"; do
         OLD=${pair%%:*}
         NEW=${pair#*:}
-        [ -f "$OLD" ] && mv "$OLD" "$NEW" && echo "Output file: $NEW"
-        [ -f "$OLD.blockmap" ] && mv "$OLD.blockmap" "$NEW.blockmap"
+        if [ -f "$OLD" ]; then
+            mv "$OLD" "$NEW" || exit 1
+            echo "Output file: $NEW"
+        fi
+        if [ -f "$OLD.blockmap" ]; then
+            mv "$OLD.blockmap" "$NEW.blockmap" || exit 1
+        fi
         # file names in latest-mac.yml (url: and path:) must match the uploaded assets;
         # sha512/size are unchanged because only the names change
         if [ -f latest-mac.yml ]; then
@@ -333,7 +337,9 @@ if [ -f ./${SRC_BASE}.dmg ]; then
         fi
     done
 else
-    echo "${NAME} dmg not found. Please check the build process."
+    echo "${NAME} dmg not found (expected ${SRC_BASE}.dmg). Please check the build process."
+    ls
+    exit 1
 fi
 
 # CARTA-beta reads beta-mac.yml (see autoUpdater.channel in main.js). electron-builder only
