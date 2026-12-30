@@ -277,7 +277,7 @@ if [ "${PREPARE_BACKEND}" == "TRUE" ]; then
 fi
 
 # Prebuilt backend (PREPARE_BACKEND=FALSE): carta-backend-arm64.tar.gz made on the arm64 build Mac
-# (see build_dev_electron.yml) with carta-backend/build/{carta_backend,libs/,build-info.txt} and a
+# (see build-dev-electron.yml) with carta-backend/build/{carta_backend,libs/,build-info.txt} and a
 # carta-backend-arm64.tar.gz.sha256 next to it.
 # Both are fetched with scp when CARTA_ELECTRON_REMOTE (user@host or ssh alias) and
 # CARTA_ELECTRON_REMOTE_DIR (folder of the tarball) are set, e.g. in the GitHub runner's .env;
