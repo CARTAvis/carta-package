@@ -52,6 +52,13 @@ fs.rmSync(BUILD, { recursive: true, force: true });
 fs.cpSync(path.join(HERE, 'app'), BUILD, { recursive: true, filter: file => path.basename(file) !== 'node_modules' });
 fs.cpSync(path.join(HERE, 'icons'), path.join(BUILD, 'icons'), { recursive: true });
 fs.copyFileSync(path.join(HERE, 'entitlements.mac.plist'), path.join(BUILD, 'entitlements.mac.plist'));
+if (system === 'win') {
+  // icons/installer.nsh does this for Windows.
+  const file = path.join(BUILD, 'package.json');
+  const info = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete info.build.fileAssociations;
+  fs.writeFileSync(file, JSON.stringify(info, null, 2));
+}
 const bin = path.join(BUILD, 'resources/carta-backend/bin');
 fs.mkdirSync(bin, { recursive: true });
 fs.copyFileSync(backend, path.join(bin, system === 'win' ? 'carta_backend.exe' : 'carta_backend'));
