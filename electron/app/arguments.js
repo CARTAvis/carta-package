@@ -17,6 +17,9 @@ const BACKEND_OPTIONS = [
 // The options that this app always passes to the backend itself
 const OWN_OPTIONS = ['port', 'frontend-folder', 'no-browser', 'enable-scripting', 'inspect'];
 
+/** Where a desktop starts the app, and not the user: on Windows in the folder of the app, or in System32 for an administrator */
+const LAUNCHER_FOLDERS = ['/', path.dirname(process.execPath), ...(process.env.SystemRoot ? [path.join(process.env.SystemRoot, 'System32')] : [])];
+
 /** Returns the option with "-" in its name. The backend also takes "_". */
 const withHyphens = arg => arg.replace(/^--[^=]+/, name => name.replaceAll('_', '-').replace(/^-+/, '--'));
 
@@ -49,8 +52,7 @@ function parseArguments(argv, cwd = process.cwd()) {
     port: args.port ? Number(args.port) : null,
     backendOptions,
     files: [],
-    // A desktop launcher starts the app in the root folder, or on Windows in the folder of the app
-    folder: ['/', path.dirname(process.execPath)].includes(cwd) ? os.homedir() : cwd
+    folder: LAUNCHER_FOLDERS.some(folder => path.relative(folder, cwd) === '') ? os.homedir() : cwd
   };
 
   if (paths.length > 0) {

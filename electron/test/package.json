@@ -6,6 +6,7 @@
     "e2e": "playwright test --config e2e/playwright.config.js"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.0"
+    "@playwright/test": "^1.56.0",
+    "minimist": "^1.2.8"
   }
 }

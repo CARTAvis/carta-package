@@ -12,6 +12,7 @@ const DEFAULTS = {
   onReady: () => {},
   prepareWindow: () => {},
   shouldKeepWindows: () => false,
+  showStartError: () => {},
   takeOpenedFiles: () => [],
   toFrontendPath: file => file,
   watchOpenedFiles: () => {}

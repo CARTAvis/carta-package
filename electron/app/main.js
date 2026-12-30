@@ -27,7 +27,9 @@ let args;
 try {
   args = parseArguments(process.argv.slice(1));
 } catch (err) {
-  console.error(err.code === 'ENOENT' ? `Error: ${err.path} does not exist` : err.message);
+  const message = err.code === 'ENOENT' ? `${err.path} does not exist.` : err.message;
+  console.error(`Error: ${message}`);
+  platform.showStartError(message);
   process.exit(1);
 }
 
