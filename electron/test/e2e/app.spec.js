@@ -149,6 +149,8 @@ test('says that the server has stopped', async ({ carta }) => {
 test('leaves no server behind when the app is killed', async ({ carta }) => {
   await carta.start();
   expect(carta.backends()).toHaveLength(1);
-  await carta.waitForExit(async () => carta.app.process().kill('SIGKILL'));
+  // On Windows, Playwright starts the app through a shell, and `carta.app.process()` is that shell.
+  const id = await carta.app.evaluate(() => process.pid);
+  await carta.waitForExit(async () => process.kill(id, 'SIGKILL'));
   await expect.poll(() => carta.backends()).toEqual([]);
 });
