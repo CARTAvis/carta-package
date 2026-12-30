@@ -63,11 +63,20 @@ cp -r ${PACKAGING_PATH}/files/pack/* ${PACKAGING_PATH}/pack
 # if there no ephemerides and geodetic in ${PACKAGING_PATH}/files/etc/data
 if [ ! -d ${PACKAGING_PATH}/files/etc/data/ephemerides ] || [ ! -d ${PACKAGING_PATH}/files/etc/data/geodetic ] || [ "${UPDATE_MEASURES_DATA}" = "TRUE" ]; then
     echo "Downloading ephemerides and geodetic data..."
+    # download and unpack in a temporary folder, so a failed download never leaves partial data
+    # behind (the next run would take it as complete)
+    MEASURES_TMP=$(mktemp -d) || exit 1
+    if ! wget -nv -O ${MEASURES_TMP}/WSRT_Measures.ztar ftp://ftp.astron.nl/outgoing/Measures/WSRT_Measures.ztar \
+        || ! tar -xf ${MEASURES_TMP}/WSRT_Measures.ztar -C ${MEASURES_TMP} \
+        || [ ! -d ${MEASURES_TMP}/ephemerides ] || [ ! -d ${MEASURES_TMP}/geodetic ]; then
+        echo "Failed to download or unpack the CASA measures data (WSRT_Measures.ztar)."
+        rm -rf ${MEASURES_TMP}
+        exit 1
+    fi
     mkdir -p ${PACKAGING_PATH}/files/etc/data
-    cd ${PACKAGING_PATH}/files/etc/data
-    wget ftp://ftp.astron.nl/outgoing/Measures/WSRT_Measures.ztar
-    tar -xvf WSRT_Measures.ztar*
-    rm -f WSRT_Measures.ztar*
+    rm -rf ${PACKAGING_PATH}/files/etc/data/ephemerides ${PACKAGING_PATH}/files/etc/data/geodetic
+    mv ${MEASURES_TMP}/ephemerides ${MEASURES_TMP}/geodetic ${PACKAGING_PATH}/files/etc/data/ || exit 1
+    rm -rf ${MEASURES_TMP}
 fi
 
 cd ${PACKAGING_PATH}

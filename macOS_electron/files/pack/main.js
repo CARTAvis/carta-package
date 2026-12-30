@@ -420,9 +420,10 @@ autoUpdater.setFeedURL({
 });
 
 // CARTA-beta follows the beta channel: it reads beta-mac.yml from the newest release on
-// CARTAvis/carta (pre-releases included). When the newest release is stable (e.g. v6.1.0),
-// that release has no beta-mac.yml, so electron-updater falls back to latest-mac.yml and
-// beta users are moved up to the stable version.
+// CARTAvis/carta (pre-releases included). A stable release (e.g. v6.1.0) also carries a
+// CARTA-beta build of the same version with its beta-mac.yml, so beta users stay on
+// CARTA-beta (~/.carta-beta). Only if beta-mac.yml is missing does electron-updater fall back
+// to latest-mac.yml, which would install the stable CARTA in place of CARTA-beta.
 // The stable CARTA keeps reading latest-mac.yml from the latest non-pre-release.
 if (isBetaBuild) {
   autoUpdater.allowPrerelease = true;

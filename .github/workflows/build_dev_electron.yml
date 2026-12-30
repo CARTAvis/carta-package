@@ -253,7 +253,8 @@ jobs:
       - name: Check DMG
         run: |
           # dev: CARTA-<frontend>-arm64.dmg, release: CARTA-arm64.dmg / CARTA-beta-arm64.dmg
-          DMGS=$(ls pack/dist/*.dmg 2>/dev/null)
+          # "|| true": under bash -e a failed ls would end the step before the error below
+          DMGS=$(ls pack/dist/*.dmg 2>/dev/null || true)
           if [ "$(printf '%s\n' "${DMGS}" | grep -c .)" != "1" ]; then
             echo "::error::Expected one DMG in pack/dist"
             ls -lh pack/dist 2>/dev/null || echo "(no pack/dist)"
@@ -262,7 +263,11 @@ jobs:
           DMG=${DMGS}
           echo "DMG: ${DMG} ($(du -sh "${DMG}" | cut -f1))" | tee -a "${GITHUB_STEP_SUMMARY}"
           # electron-builder notarizes and staples the app inside the DMG
-          APP=$(ls -d pack/dist/mac-arm64/*.app | head -n 1)
+          APP=$(ls -d pack/dist/mac-arm64/*.app 2>/dev/null | head -n 1 || true)
+          if [ -z "${APP}" ]; then
+            echo "::error::No .app in pack/dist/mac-arm64"
+            exit 1
+          fi
           echo "App: ${APP}"
           codesign --verify --deep --strict --verbose=2 "${APP}"
           xcrun stapler validate "${APP}"
