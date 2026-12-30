@@ -107,9 +107,11 @@ async function saveAndQuit() {
 function startBackend(port, folder) {
   const backend = spawn(
     BACKEND,
-    [folder, `--port=${port}`, `--frontend_folder=${FRONTEND_FOLDER}`, '--no_browser', '--enable_scripting', ...args.backendOptions],
-    { stdio: ['ignore', 'inherit', 'pipe'], windowsHide: true, env: { ...process.env, CARTA_AUTH_TOKEN: authToken } }
+    [folder, `--port=${port}`, `--frontend_folder=${FRONTEND_FOLDER}`, '--no_browser', '--enable_scripting', '--end-with-stdin', ...args.backendOptions],
+    { stdio: ['pipe', 'inherit', 'pipe'], windowsHide: true, env: { ...process.env, CARTA_AUTH_TOKEN: authToken } }
   );
+  // It can end before the app closes its stdin.
+  backend.stdin.on('error', () => {});
   backends.add(backend);
   backend.once('exit', () => backends.delete(backend));
   return backend;
@@ -120,8 +122,9 @@ function stopBackend(backend) {
     return;
   }
   backend.stopping = true;
-  // Windows has no signals, so there it ends at once.
-  backend.kill('SIGTERM');
+  // It then stops its work and removes its temporary files. A signal would do the same, but Windows has none. If the app itself crashes,
+  // the system closes the stdin.
+  backend.stdin.end();
   setTimeout(() => backends.has(backend) && backend.kill('SIGKILL'), KILL_TIMEOUT_MS);
 }
 

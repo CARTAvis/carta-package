@@ -145,3 +145,10 @@ test('says that the server has stopped', async ({ carta }) => {
   carta.backends().forEach((id) => process.kill(id, 'SIGKILL'));
   await expect.poll(() => carta.app.evaluate(() => globalThis.messages)).toEqual(['The server of CARTA has stopped.']);
 });
+
+test('leaves no server behind when the app is killed', async ({ carta }) => {
+  await carta.start();
+  expect(carta.backends()).toHaveLength(1);
+  await carta.waitForExit(async () => carta.app.process().kill('SIGKILL'));
+  await expect.poll(() => carta.backends()).toEqual([]);
+});

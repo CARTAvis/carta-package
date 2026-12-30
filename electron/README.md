@@ -12,6 +12,7 @@ node pack.mjs <frontend build folder> <carta_backend> <version> --license <LICEN
 It needs Node.js 22 or newer. The app is for the system of `carta_backend`. The result is in `build/dist`: a `.dmg`, an AppImage or an
 installer. With `--test`, it is only the folder of the app, which is quicker and not signed.
 
+- It needs carta-engine cb752af or newer, which ends when the app closes its stdin.
 - `strip` the Linux server first. It is about 300 MB with its debug information.
 - A Linux server needs the glibc of the computer that built it, or a newer one. So build it on the oldest system that you support.
 - The first lines of `pack.mjs` say how to sign and notarize for macOS.
