@@ -1,0 +1,53 @@
+{
+  "name": "carta-rust-beta",
+  "productName": "CARTA-rust-beta",
+  "version": "0.0.0",
+  "description": "Cube Analysis and Rendering Tool for Astronomy",
+  "homepage": "https://cartavis.org",
+  "repository": "https://github.com/CARTAvis/carta-package",
+  "author": "CARTA <support@carta.freshdesk.com>",
+  "license": "GPL-3.0-only",
+  "main": "main.js",
+  "desktopName": "carta-rust-beta.desktop",
+  "private": true,
+  "settingsFolder": ".carta-engine",
+  "hasNoUpdates": true,
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "electron-window-state": "^5.0.3",
+    "minimist": "^1.2.8"
+  },
+  "build": {
+    "appId": "org.cartavis.rust-beta",
+    "files": ["*.js", "platform/*.js"],
+    "extraResources": [
+      {"from": "resources/carta-backend", "to": "carta-backend"},
+      {"from": "resources/frontend", "to": "frontend"}
+    ],
+    "directories": {"buildResources": "icons"},
+    "artifactName": "${productName}-${os}-${arch}.${ext}",
+    "publish": null,
+    "fileAssociations": [
+      {"ext": ["fits", "fit", "fts"], "name": "FITS Image", "role": "Viewer", "mimeType": "application/fits"},
+      {"ext": ["hdf5", "h5"], "name": "HDF5 Image", "role": "Viewer", "rank": "Alternate", "mimeType": "application/x-hdf5"},
+      {"ext": ["asdf"], "name": "ASDF Image", "role": "Viewer", "rank": "Alternate", "mimeType": "application/x-asdf"}
+    ],
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.education",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist"
+    },
+    "dmg": {"sign": false},
+    "toolsets": {"appimage": "1.0.3"},
+    "linux": {"target": ["AppImage"], "category": "Science", "syncDesktopName": true},
+    "win": {"target": ["nsis"]},
+    "nsis": {"oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true}
+  }
+}

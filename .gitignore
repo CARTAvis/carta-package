@@ -14,3 +14,7 @@
 /macOS_electron/pack
 /macOS_electron/package
 /macOS_electron/carta-backend
+/electron/build
+/electron/app/node_modules
+/electron/test/node_modules
+/electron/test/test-results
