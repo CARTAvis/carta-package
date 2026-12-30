@@ -26,7 +26,8 @@ ARCHS=$(lipo -archs "${EXE}" 2>/dev/null)
 [ "${ARCHS}" = "arm64" ] || fail "carta_backend architecture is '${ARCHS}', expected arm64"
 
 # 2. user folder compiled in (-DCartaUserFolderPrefix): ~/.carta-beta for beta, ~/.carta otherwise
-if strings "${EXE}" | grep -qx '\.carta-beta'; then
+# (grep -c reads all of strings' output; grep -q would stop early and make strings fail to flush)
+if [ "$(strings "${EXE}" | grep -cx '\.carta-beta')" -gt 0 ]; then
     USER_FOLDER=.carta-beta
 else
     USER_FOLDER=.carta
