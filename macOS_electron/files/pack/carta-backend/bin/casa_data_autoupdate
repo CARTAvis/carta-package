@@ -4,7 +4,8 @@ UPDATE_INTERVAL=7
 AUTOUPDATE_ENABLED="false"
 CASA_DATA_USER_DIR="$HOME/.carta-casacore/data"
 CASARC_FILE="$HOME/.carta-casacore/casarc"
-# CARTA-beta passes CARTA_USER_FOLDER=.carta-beta (see main.js)
+# CARTA-beta passes CARTA_USER_FOLDER=.carta-beta (see main.js); run_pack_arm64.sh also sets the
+# default below to the build's user folder, for carta.sh run from the command line
 CARTA_CONFIG_FILE="$HOME/${CARTA_USER_FOLDER:-.carta}/config/preferences.json"
 
 function check_json_settings {

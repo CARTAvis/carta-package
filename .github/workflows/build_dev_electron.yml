@@ -280,6 +280,7 @@ jobs:
           path: |
             macOS_electron/pack/dist/*.dmg
             macOS_electron/pack/dist/*-mac.zip
+            macOS_electron/pack/dist/*.blockmap
             macOS_electron/pack/dist/*.yml
           retention-days: 7
           if-no-files-found: error

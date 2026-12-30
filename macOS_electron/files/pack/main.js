@@ -550,11 +550,11 @@ autoUpdater.on('error', (err) => {
     isCancellingDownload = false;
     return;
   }
-  // Silently ignore 404 on latest-mac.yml — the release exists but update
+  // Silently ignore 404 on latest-mac.yml / beta-mac.yml — the release exists but update
   // metadata hasn't been published yet; treat it as "no update available".
   const errMsg = err.message || String(err);
-  if (errMsg.includes('latest-mac.yml') || err.statusCode === 404 || err.status === 404) {
-    console.log('Update metadata (latest-mac.yml) not found in release, skipping update check.');
+  if (errMsg.includes('latest-mac.yml') || errMsg.includes('beta-mac.yml') || err.statusCode === 404 || err.status === 404) {
+    console.log('Update metadata (latest-mac.yml / beta-mac.yml) not found in release, skipping update check.');
     return;
   }
   console.error('Update error:', err);
@@ -1190,8 +1190,8 @@ async function checkForUpdates(manual = false) {
     await autoUpdater.checkForUpdates();
   } catch (err) {
     const errMsg = err.message || String(err);
-    if (errMsg.includes('latest-mac.yml') || err.statusCode === 404 || err.status === 404) {
-      console.log('Update metadata (latest-mac.yml) not found in release, skipping update check.');
+    if (errMsg.includes('latest-mac.yml') || errMsg.includes('beta-mac.yml') || err.statusCode === 404 || err.status === 404) {
+      console.log('Update metadata (latest-mac.yml / beta-mac.yml) not found in release, skipping update check.');
       return;
     }
     console.error('Failed to check for updates:', err);

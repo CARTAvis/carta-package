@@ -14,7 +14,7 @@ if ! nvm ls "$NODE_VERSION" > /dev/null 2>&1; then
 fi
 nvm use "$NODE_VERSION"
 
-echo "Starting AppImage build process..."
+echo "Starting macOS Electron (${ARCH}) packaging..."
 echo "Backend (branch, tag, or commit): ${BACKEND_VERSION}"
 echo "Frontend (branch, tag, or commit): ${FRONTEND_VERSION}"
 
@@ -114,9 +114,9 @@ if [ "${PREPARE_FRONTEND}" == "TRUE" ]; then
         rm carta-frontend-${NPM_FRONTEND_VERSION}.tgz
     else
         (
-            FRONTEND_IMAGE=carta/frontend-builder:emsdk-7.0.1
+            FRONTEND_IMAGE=carta/frontend-builder:emsdk-${EMSDK_VERSION}
             FRONTEND_DIR="${PACKAGING_PATH}/package"
-            docker pull --platform linux/amd64 carta/frontend-builder:emsdk-7.0.1 || exit 1
+            docker pull --platform linux/amd64 ${FRONTEND_IMAGE} || exit 1
 
             FRONTEND_OUTPUT=$(mktemp -d "${PACKAGING_PATH}/frontend-output.XXXXXX") || exit 1
             FRONTEND_CONTAINER=
@@ -213,6 +213,16 @@ if ! grep -q "^const isBetaBuild = ${IS_BETA_BUILD};" ${PACKAGING_PATH}/pack/mai
 fi
 echo "main.js: isBetaBuild=${IS_BETA_BUILD} (user folder ${FOLDER_PREFIX})"
 
+# casa_data_autoupdate reads ~/$CARTA_USER_FOLDER/config/preferences.json. main.js sets
+# CARTA_USER_FOLDER, but carta.sh run from the command line doesn't: make the packaged
+# copy default to this build's user folder.
+CASA_AUTOUPDATE=${PACKAGING_PATH}/pack/carta-backend/bin/casa_data_autoupdate
+sed -i '' "s/\${CARTA_USER_FOLDER:-[^}]*}/\${CARTA_USER_FOLDER:-${FOLDER_PREFIX}}/" ${CASA_AUTOUPDATE}
+if ! grep -qF "\${CARTA_USER_FOLDER:-${FOLDER_PREFIX}}" ${CASA_AUTOUPDATE}; then
+    echo "Failed to set the default user folder in casa_data_autoupdate"
+    exit 1
+fi
+
 # Backend used for the package: the one built below when PREPARE_BACKEND=TRUE,
 # otherwise the prebuilt one in carta-backend-arm64 (e.g. from build_backend.sh).
 BACKEND_BUILD_DIR=${PACKAGING_PATH}/carta-backend-arm64/build
@@ -235,13 +245,19 @@ if [ "${PREPARE_BACKEND}" == "TRUE" ]; then
 
     if [ ! -d ${PACKAGING_PATH}/carta-backend ]; then
         echo "Cloning carta-backend repository..."
-        git clone https://github.com/CARTAvis/carta-backend.git
+        git clone https://github.com/CARTAvis/carta-backend.git || exit 1
         cd ${PACKAGING_PATH}/carta-backend
-        git checkout ${BACKEND_VERSION}
+        git checkout ${BACKEND_VERSION} || exit 1
         git submodule update --init
     else 
         cd ${PACKAGING_PATH}/carta-backend
-        git checkout ${BACKEND_VERSION}
+        # fetch first, and move a branch (e.g. dev) to its latest origin commit
+        git fetch --tags --force origin || exit 1
+        if git show-ref --verify --quiet "refs/remotes/origin/${BACKEND_VERSION}"; then
+            git checkout -B ${BACKEND_VERSION} origin/${BACKEND_VERSION} || exit 1
+        else
+            git checkout ${BACKEND_VERSION} || exit 1
+        fi
         git submodule update
 
         if [ -d ${PACKAGING_PATH}/carta-backend/build ]; then
