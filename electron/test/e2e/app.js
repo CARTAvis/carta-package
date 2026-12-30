@@ -31,10 +31,11 @@ class CartaApp {
   }
 
   /** Starts the app and waits until `numWindows` pages have connected to their backends. */
-  async start(numWindows = 1, target = this.data) {
+  async start(numWindows = 1, target) {
     this.app = await base._electron.launch({
       executablePath: PROGRAM,
       args: this.argumentsFor(target),
+      cwd: this.data,
       env: this.env,
     });
     // The tests must not open the browser of the user, or wait for a dialog of the system.
@@ -52,7 +53,7 @@ class CartaApp {
   }
 
   argumentsFor(target) {
-    return [...OPTIONS, `--user-data-dir=${path.join(this.home, 'user-data')}`, target];
+    return [...OPTIONS, `--user-data-dir=${path.join(this.home, 'user-data')}`, ...(target ? [target] : [])];
   }
 
   /** Starts the program again, as a file manager does for a file. It ends at once, and the app that runs opens the file. */

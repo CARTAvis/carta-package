@@ -49,6 +49,21 @@ test.describe('With two windows', () => {
     await expect.poll(() => carta.describeWindows()).toEqual(['1000: plane.fits']);
   });
 
+  test('opens one more window for a folder from the command line', async ({ carta }) => {
+    await carta.quit();
+    await carta.start(3, carta.data);
+    await expect.poll(async () => (await Promise.all(carta.pages().map((page) => carta.imagesOf(page)))).sort()).toEqual(['', 'cube.fits', 'plane.fits']);
+  });
+
+  test('closes a window for a script, and keeps its session', async ({ carta }) => {
+    await first.evaluate(() => window.app.scripting.closeWindow());
+    await expect.poll(() => carta.pages().length).toBe(1);
+    await expect.poll(() => carta.backends().length).toBe(1);
+    await second.getByRole('menuitem', { name: 'File', exact: true }).click();
+    await second.getByRole('menuitem', { name: 'Recently Closed' }).hover();
+    await expect(second.getByRole('menuitem', { name: 'cube.fits' })).toBeVisible();
+  });
+
   test('opens one more window for a file', async ({ carta }) => {
     await carta.quit();
     await carta.start(3, path.join(carta.data, 'plane.fits'));

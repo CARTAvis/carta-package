@@ -52,6 +52,7 @@ function parseArguments(argv, cwd = process.cwd()) {
     port: args.port ? Number(args.port) : null,
     backendOptions,
     files: [],
+    isFolderGiven: false,
     folder: LAUNCHER_FOLDERS.some(folder => path.relative(folder, cwd) === '') ? os.homedir() : cwd
   };
 
@@ -59,6 +60,7 @@ function parseArguments(argv, cwd = process.cwd()) {
     // An image can also be a folder, such as a CASA image. As in the macOS app, a folder is where the file browser starts
     if (fs.statSync(paths[0]).isDirectory()) {
       result.folder = paths[0];
+      result.isFolderGiven = true;
     } else {
       result.files = paths;
       result.folder = path.dirname(paths[0]);

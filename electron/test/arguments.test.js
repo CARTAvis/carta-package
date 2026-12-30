@@ -22,6 +22,7 @@ test('takes images, their folder, and only the options that the backend knows', 
 test('starts in the home folder if a desktop starts the app', () => {
   assert.equal(parseArguments([], path.dirname(process.execPath)).folder, os.homedir());
   assert.equal(parseArguments([], folder).folder, folder);
+  assert.deepEqual([[], [folder], ['a b.fits']].map((argv) => parseArguments(argv, folder).isFolderGiven), [false, true, false]);
 });
 
 test('says which file does not exist', () => {

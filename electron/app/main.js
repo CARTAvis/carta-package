@@ -315,12 +315,12 @@ app.whenReady().then(() => {
   platform.onReady();
   // All windows share this session
   saveDownloadsOneByOne(session.defaultSession);
-  // The windows of the last time come back, and files get a window of their own.
+  // The windows of the last time come back, and files or a folder from the command line get a window of their own.
   const preferencesPath = path.join(SETTINGS_FOLDER, 'config/preferences.json');
   const places = shouldRestoreWindows(preferencesPath) ? windowList.load(screen.getAllDisplays().map(({ workArea }) => workArea)) : [];
   places.forEach(place => openWindow({ place }));
   const files = [...args.files, ...platform.takeOpenedFiles()];
-  if (files.length > 0 || places.length === 0) {
+  if (files.length > 0 || args.isFolderGiven || places.length === 0) {
     openWindow({ files, folder: files.length > 0 ? path.dirname(files[0]) : args.folder });
   }
 });
