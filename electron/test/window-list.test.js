@@ -50,3 +50,12 @@ test('the preference decides whether the windows come back', () => {
     assert.equal(shouldRestoreWindows(preferences), expected);
   }
 });
+
+test('the windows come back once after an update', () => {
+  const list = new WindowList(file);
+  assert.equal(list.takeRestoreMark(), false);
+  list.save([PLACE]);
+  list.restoreAtNextStart();
+  assert.equal(new WindowList(file).takeRestoreMark(), true);
+  assert.equal(new WindowList(file).takeRestoreMark(), false);
+});

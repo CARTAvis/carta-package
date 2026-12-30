@@ -83,7 +83,7 @@ async function downloadUpdate(parent) {
   }
 }
 
-async function offerUpdate(window, version) {
+async function offerUpdate(window, version, onRestart) {
   const canReplace = platform.canReplaceApp();
   const response = await ask(window, {
     message: `CARTA ${version} is available`,
@@ -114,12 +114,13 @@ async function offerUpdate(window, version) {
   await platform.installUpdate(file);
   const next = await ask(window, {
     message: `CARTA ${version} is installed`,
-    detail: 'It starts the next time you open CARTA. If you restart now, the open images are closed.',
+    detail: 'It starts the next time you open CARTA. If you restart now, your windows and images come back.',
     buttons: ['Restart Now', 'Later'],
     defaultId: 1,
     cancelId: 1
   });
   if (next === 0) {
+    onRestart();
     platform.restart();
   }
 }
@@ -133,9 +134,9 @@ function canUpdate() {
  * Looks for a newer CARTA release, and offers to install it.
  *
  * The check at the start (`isManual` is false) shows nothing when there is no update or no network, and respects the
- * user's earlier answers.
+ * user's earlier answers. `onRestart` is called before the app restarts for the update.
  */
-async function checkForUpdates(window, isManual) {
+async function checkForUpdates(window, isManual, onRestart) {
   if (!canUpdate() || isBusy || (!isManual && process.env.CARTA_DISABLE_UPDATE_CHECK)) {
     return;
   }
@@ -149,7 +150,7 @@ async function checkForUpdates(window, isManual) {
     const { isUpdateAvailable, updateInfo } = await autoUpdater.checkForUpdates();
     if (isUpdateAvailable && updateInfo.version !== skippedVersion) {
       hasOffered = true;
-      await offerUpdate(window, updateInfo.version);
+      await offerUpdate(window, updateInfo.version, onRestart);
     } else if (isManual) {
       await ask(window, { message: 'You have the latest version of CARTA', detail: `CARTA ${app.getVersion()}`, buttons: ['OK'] });
     }

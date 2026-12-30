@@ -191,7 +191,7 @@ async function createWindow({ files = [], folder = args.folder, place, params, s
     rememberWindowsSoon();
     if (!hasCheckedForUpdates) {
       hasCheckedForUpdates = true;
-      checkForUpdates(window, false);
+      checkForUpdates(window, false, () => windowList.restoreAtNextStart());
     }
   });
   window.on('close', event => {
@@ -292,7 +292,7 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
       {
         label: 'Check for Updates...',
         visible: canUpdate(),
-        click: (_item, window) => window && checkForUpdates(window, true)
+        click: (_item, window) => window && checkForUpdates(window, true, () => windowList.restoreAtNextStart())
       },
       { label: 'CARTA User Manual', click: openManual },
       ...platform.getMenuItems(ICON),
@@ -317,7 +317,8 @@ app.whenReady().then(() => {
   saveDownloadsOneByOne(session.defaultSession);
   // The windows of the last time come back, and files or a folder from the command line get a window of their own.
   const preferencesPath = path.join(SETTINGS_FOLDER, 'config/preferences.json');
-  const places = shouldRestoreWindows(preferencesPath) ? windowList.load(screen.getAllDisplays().map(({ workArea }) => workArea)) : [];
+  const isAfterUpdate = windowList.takeRestoreMark();
+  const places = isAfterUpdate || shouldRestoreWindows(preferencesPath) ? windowList.load(screen.getAllDisplays().map(({ workArea }) => workArea)) : [];
   places.forEach(place => openWindow({ place }));
   const files = [...args.files, ...platform.takeOpenedFiles()];
   if (files.length > 0 || args.isFolderGiven || places.length === 0) {

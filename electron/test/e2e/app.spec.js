@@ -33,6 +33,17 @@ test.describe('With two windows', () => {
     expect(channels.sort()).toEqual([0, 4]);
   });
 
+  test('brings both back once after an update, also if the user wants a new start', async ({ carta }) => {
+    await first.evaluate(() => window.app.preferenceStore.setPreference('lastSession', 'never'));
+    await carta.quit();
+    carta.markUpdate();
+    await carta.start(2);
+    await expect.poll(() => carta.describeWindows()).toEqual(['1000: plane.fits', '1200: cube.fits']);
+    await carta.quit();
+    await carta.start(1);
+    expect(await carta.imagesOf(carta.pages()[0])).toBe('');
+  });
+
   test('does not bring back a window that the user closed', async ({ carta }) => {
     await carta.close(first);
     await expect.poll(() => carta.pages().length).toBe(1);

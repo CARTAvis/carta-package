@@ -23,6 +23,26 @@ function isOnScreen({ x, y, width }, areas) {
 class WindowList {
   constructor(filePath) {
     this.filePath = filePath;
+    this.markPath = `${filePath}.restore`;
+  }
+
+  /** The next start opens the windows again, whatever the preference says. The user restarts for an update, not to begin with nothing. */
+  restoreAtNextStart() {
+    try {
+      fs.writeFileSync(this.markPath, '');
+    } catch (e) {
+      console.warn('Could not mark the windows for the next start:', e.message);
+    }
+  }
+
+  /** Whether this start follows restoreAtNextStart. It is true only once. */
+  takeRestoreMark() {
+    try {
+      fs.unlinkSync(this.markPath);
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   /** Returns the places of the windows. One that is on no screen any more has only its size. `areas`: of the screens */

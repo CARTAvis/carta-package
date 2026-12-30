@@ -134,6 +134,11 @@ class CartaApp {
     return this.waitForExit(() => this.app.evaluate(({ app }) => app.quit()));
   }
 
+  /** Does what "Restart Now" does after an update, because a test cannot install one. */
+  markUpdate() {
+    fs.writeFileSync(path.join(this.home, 'user-data', 'windows.json.restore'), '');
+  }
+
   /** The process IDs of the backends of this app. The data folder is only in their command lines. */
   backends() {
     try {
