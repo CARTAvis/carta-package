@@ -13,12 +13,21 @@ function getFreePath(filePath) {
   return freePath;
 }
 
+/** Returns the folder for downloads, or the home folder if the system has none, such as on a disk that is gone. */
+function getDownloadsFolder() {
+  try {
+    return app.getPath('downloads');
+  } catch {
+    return os.homedir();
+  }
+}
+
 // The save dialogs of all windows, one after another
 let lastSave = Promise.resolve();
 let lastFolder = null;
 
 async function askWhereToSave(tempPath, fileName, window) {
-  const options = { defaultPath: getFreePath(path.join(lastFolder ?? app.getPath('downloads'), fileName)) };
+  const options = { defaultPath: getFreePath(path.join(lastFolder ?? getDownloadsFolder(), fileName)) };
   const isWindowOpen = window && !window.isDestroyed();
   const { canceled, filePath } = await (isWindowOpen ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options));
   if (canceled || !filePath) {
