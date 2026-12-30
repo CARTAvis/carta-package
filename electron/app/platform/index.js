@@ -4,6 +4,7 @@
  * An update without `installUpdate` opens the download page.
  */
 const DEFAULTS = {
+  backendProcess: {},
   hasUpdates: true,
   canReplaceApp: () => false,
   installUpdate: async () => {},
