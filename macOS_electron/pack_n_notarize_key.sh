@@ -90,8 +90,10 @@ export CSC_PARALLELIZATION=false
 npm install || exit 1
 
 
+# The workflow uploads the DMG as an artifact; releases are published by hand.
+# Without --publish never, electron-builder tries to publish to GitHub when CI is set.
 if [ $ARCH == "arm64" ]; then
-    ${PACKAGING_PATH}/pack/node_modules/.bin/electron-builder build --mac --arm64
+    ${PACKAGING_PATH}/pack/node_modules/.bin/electron-builder build --mac --arm64 --publish never
 else
-    ${PACKAGING_PATH}/pack/node_modules/.bin/electron-builder build --mac --x64
+    ${PACKAGING_PATH}/pack/node_modules/.bin/electron-builder build --mac --x64 --publish never
 fi
