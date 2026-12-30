@@ -33,15 +33,22 @@ cd ${PACKAGING_PATH}/pack
 rm -rf ${PACKAGING_PATH}/pack/dist
 
 # notarize setting #
-# Reading an item needs the login keychain unlocked (it is in a normal GUI session; over SSH
-# it may be locked, then unlock it first: security unlock-keychain ~/Library/Keychains/login.keychain-db).
+# The secrets can only be read while the login keychain is unlocked in this process's security
+# session: true in the user's GUI login session, not over SSH and not in a launchd job with
+# SessionCreate (the GitHub runner's LaunchAgent has it by default: remove it, see the
+# macos-electron skill). This script does not unlock the keychain itself.
+if ! security show-keychain-info "$LOGIN_KEYCHAIN" > /dev/null 2>&1; then
+    echo "The login keychain is locked in this session, so the signing secrets can't be read."
+    echo "GitHub runner: remove SessionCreate from its LaunchAgent plist and reload the runner."
+    echo "Terminal / SSH: run 'security unlock-keychain $LOGIN_KEYCHAIN' first."
+    exit 1
+fi
 password=$(security find-generic-password -a "$USER" -s "$CODESIGN_ITEM" -w "$LOGIN_KEYCHAIN" 2>/dev/null)
 if [ -z "$password" ]; then
-    echo "Keychain item '$CODESIGN_ITEM' not found or keychain locked."
+    echo "Keychain item '$CODESIGN_ITEM' not found in the login keychain."
     echo "Create it with: security add-generic-password -a \"\$USER\" -s \"$CODESIGN_ITEM\" -w"
     exit 1
 fi
-security unlock-keychain -p "$password" "$LOGIN_KEYCHAIN"
 # Signing certificate (.p12): CARTA_CSC_LINK (e.g. set in the runner's .env), otherwise the
 # only .p12 file in ~/private_keys.
 if [ -z "$CARTA_CSC_LINK" ]; then
