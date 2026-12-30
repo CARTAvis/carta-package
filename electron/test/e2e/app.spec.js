@@ -180,3 +180,19 @@ test('leaves no server behind when the app is killed', async ({ carta }) => {
   await carta.waitForExit(async () => process.kill(id, 'SIGKILL'));
   await expect.poll(() => carta.backends()).toEqual([]);
 });
+
+test('offers the new functions until the user closes the button in one window', async ({ carta }) => {
+  await carta.start();
+  const [first] = carta.pages();
+  const second = await carta.openNewWindow();
+  const buttons = [first, second].map((page) => page.getByTestId('whats-new'));
+  await Promise.all(buttons.map((button) => expect(button).toBeVisible()));
+  // The file browser of a window without images covers the button.
+  await buttons[0].getByRole('button', { name: "Close what's new" }).dispatchEvent('click');
+  await Promise.all(buttons.map((button) => expect(button).toBeHidden()));
+  await carta.quit();
+  await carta.start(2);
+  await expect(carta.pages()[0].locator('.root-menu')).toBeVisible();
+  await carta.pages()[0].waitForFunction(() => window.app.whatsNewStore.isStarted);
+  await expect(carta.pages()[0].getByTestId('whats-new')).toBeHidden();
+});
