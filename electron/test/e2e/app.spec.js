@@ -116,7 +116,10 @@ test('opens a workspace in a window of its size, with a backend of its own', asy
   await carta.expectWindows(2);
   const opened = carta.pages().find((other) => other !== page);
   await expect.poll(() => carta.imagesOf(opened)).toBe('cube.fits');
-  expect(await opened.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([1100, 640]);
+  // On a scaled screen of Windows, Electron makes the page up to 2 pixels larger.
+  const size = await opened.evaluate(() => [window.innerWidth, window.innerHeight]);
+  expect(Math.abs(size[0] - 1100)).toBeLessThanOrEqual(2);
+  expect(Math.abs(size[1] - 640)).toBeLessThanOrEqual(2);
   expect(carta.backends()).toHaveLength(2);
 });
 
