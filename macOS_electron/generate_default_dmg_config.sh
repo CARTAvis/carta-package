@@ -5,27 +5,30 @@ cat > dmg_config <<EOL
 #!/bin/bash
 
 EMSDK_PATH=~/carta_build/emsdk
-EMSDK_VERSION=4.0.6
-NODE_VERSION=22
+EMSDK_VERSION=7.0.1
+NODE_VERSION=24
 BIN_PATH=/usr/local/bin
 PACKAGING_PATH=$(pwd)
 
-# ARCH=$(arch)
+# ARCH=$(uname -m)
 ARCH=arm64
 BACKGROUND_FIGURE=""
 
 # Can be branch, tag or commit
-FRONTEND_VERSION=v6.0.1
-BACKEND_VERSION=v6.0.1
+FRONTEND_VERSION=dev
+BACKEND_VERSION=dev
 
+# TRUE only for a stable release (with BETA_RELEASE=FALSE). The GitHub workflow sets RELEASE
+# and BETA_RELEASE itself from its build_type input.
 RELEASE=FALSE
 
-# Release version, for naming the output
-RELEASE_VERSION=6.0.1
+# Not used by run_pack_arm64.sh: the app version is the version in carta-frontend's
+# package.json
+RELEASE_VERSION=v6.1.0-beta.1
 
 NPM_FRONTEND=FALSE
 
-# Set to TRUE if it is a beta release
+# TRUE: CARTA-beta (dev builds and beta tags, with RELEASE=FALSE). FALSE: stable CARTA
 BETA_RELEASE=TRUE
 
 # for debug purposes
