@@ -18,6 +18,8 @@ BACKGROUND_FIGURE=""
 FRONTEND_VERSION=dev
 BACKEND_VERSION=dev
 
+# TRUE only for a stable release (with BETA_RELEASE=FALSE). The GitHub workflow sets RELEASE
+# and BETA_RELEASE itself from its build_type input.
 RELEASE=FALSE
 
 # Not used by run_pack_arm64.sh: the app version is the version in carta-frontend's
@@ -26,7 +28,7 @@ RELEASE_VERSION=v6.1.0-beta.1
 
 NPM_FRONTEND=FALSE
 
-# Set to TRUE if it is a beta release
+# TRUE: CARTA-beta (dev builds and beta tags, with RELEASE=FALSE). FALSE: stable CARTA
 BETA_RELEASE=TRUE
 
 # for debug purposes

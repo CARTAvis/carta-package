@@ -15,14 +15,17 @@ name: Build CARTA macOS Electron (arm64)
 # Signing / notarization uses pack_n_notarize_key.sh: the secrets live in the runner's login
 # keychain (see the setup notes at the top of that script).
 #
-# What is built comes from macOS_electron/generate_default_dmg_config.sh of the branch the
-# workflow runs on:
-#   dev build (default):  FRONTEND_VERSION=dev  BACKEND_VERSION=dev  RELEASE=FALSE BETA_RELEASE=TRUE
-#   beta release:         <tags>                                     RELEASE=TRUE  BETA_RELEASE=TRUE
-#   stable release:       <tags>                                     RELEASE=TRUE  BETA_RELEASE=FALSE
-# so a release is built by running this workflow on a branch with an edited
-# generate_default_dmg_config.sh. The same script is copied over the one on the build Mac, so
-# both sides generate the same dmg_config (BACKEND_VERSION, BETA_RELEASE).
+# The versions come from the inputs, or else from macOS_electron/generate_default_dmg_config.sh
+# of the branch the workflow runs on. The build_type input sets BETA_RELEASE, and RELEASE is
+# worked out from it (the script's own RELEASE / BETA_RELEASE are overridden):
+#   beta (default), dev or a branch     BETA_RELEASE=TRUE   RELEASE=FALSE  CARTA-dev-arm64.dmg
+#   beta, beta tag v6.1.0-beta.1        BETA_RELEASE=TRUE   RELEASE=FALSE  CARTA-v6.1.0-beta.1-arm64.dmg
+#   beta, stable tag v6.1.0             BETA_RELEASE=TRUE   RELEASE=FALSE  CARTA-v6.1.0-arm64.dmg
+#   stable, stable tag v6.1.0           BETA_RELEASE=FALSE  RELEASE=TRUE   CARTA-arm64.dmg
+# A stable build needs the same stable tag (v*.*.*) for frontend and backend; any version tag
+# must be the same on both sides. The settings are written into generate_default_dmg_config.sh,
+# which is copied over the one on the build Mac, so both sides generate the same dmg_config
+# (BACKEND_VERSION, BETA_RELEASE).
 
 on:
   workflow_dispatch:
@@ -35,6 +38,13 @@ on:
         description: "carta-backend branch / tag / commit (empty: BACKEND_VERSION in generate_default_dmg_config.sh)"
         required: false
         default: ""
+      build_type:
+        description: "beta: CARTA-beta (dev builds, beta tags). stable: CARTA, needs the same stable tag v*.*.* for frontend and backend"
+        type: choice
+        options:
+          - beta
+          - stable
+        default: beta
       build_backend:
         description: "Build carta-backend on the build Mac (off: reuse its existing carta-backend-arm64.tar.gz)"
         type: boolean
@@ -58,6 +68,7 @@ jobs:
     env:
       FRONTEND_INPUT: ${{ inputs.frontend_version }}
       BACKEND_INPUT: ${{ inputs.backend_version }}
+      BUILD_TYPE: ${{ inputs.build_type || 'beta' }}
       SSH_OPTS: -o BatchMode=yes -o ServerAliveInterval=60 -o ServerAliveCountMax=10
       BUILD_SCRIPTS: generate_default_dmg_config.sh build_backend.sh cp_libs.sh check_backend.sh
 
@@ -102,6 +113,11 @@ jobs:
           if [ -n "${BACKEND_INPUT}" ]; then
             V="${BACKEND_INPUT}" perl -i -pe 's/^BACKEND_VERSION=.*/BACKEND_VERSION=$ENV{V}/' generate_default_dmg_config.sh
           fi
+          case "${BUILD_TYPE}" in
+            beta)   BETA=TRUE ;;
+            stable) BETA=FALSE ;;
+            *) echo "::error::build_type must be beta or stable (is '${BUILD_TYPE}')."; exit 1 ;;
+          esac
           sh generate_default_dmg_config.sh
           # settings for this runner only
           perl -i -pe 's/^ARCH=.*/ARCH=arm64/'                         dmg_config
@@ -112,34 +128,32 @@ jobs:
           for key in FRONTEND_VERSION BACKEND_VERSION; do
             check_version "${key}" "$(grep "^${key}=" dmg_config | cut -d= -f2-)"
           done
-          for key in RELEASE BETA_RELEASE; do
-            val=$(grep "^${key}=" dmg_config | cut -d= -f2-)
-            if [ "${val}" != "TRUE" ] && [ "${val}" != "FALSE" ]; then
-              echo "::error::${key} in generate_default_dmg_config.sh must be TRUE or FALSE (is '${val}')."
-              exit 1
-            fi
-          done
           . ./dmg_config
-          # RELEASE=TRUE is for a stable release only; a beta build always has RELEASE=FALSE.
-          if [ "${RELEASE}" = "TRUE" ] && [ "${BETA_RELEASE}" = "TRUE" ]; then
-            echo "::error::RELEASE=TRUE is only for a stable release (BETA_RELEASE=FALSE). Build a beta with RELEASE=FALSE."
+          # A version tag (v6.1.0, v6.1.0-beta.1, ...) must be the same for frontend and backend.
+          VERSION_TAG='^v[0-9]+\.[0-9]+\.[0-9]+'
+          if [[ "${FRONTEND_VERSION}" =~ ${VERSION_TAG} || "${BACKEND_VERSION}" =~ ${VERSION_TAG} ]] \
+              && [ "${FRONTEND_VERSION}" != "${BACKEND_VERSION}" ]; then
+            echo "::error::A version tag must be the same for frontend and backend (frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION})."
             exit 1
           fi
-          # A beta tag (v*.*.*-beta.*) is a beta release: frontend and backend use the same tag, the
-          # app is CARTA-beta and the DMG is named after the tag (CARTA-v6.1.0-beta.1-arm64.dmg).
-          BETA_TAG='^v[0-9]+\.[0-9]+\.[0-9]+-beta\.'
-          if [[ "${FRONTEND_VERSION}" =~ ${BETA_TAG} || "${BACKEND_VERSION}" =~ ${BETA_TAG} ]]; then
-            if [ "${FRONTEND_VERSION}" != "${BACKEND_VERSION}" ]; then
-              echo "::error::For a beta tag, frontend and backend must use the same tag (frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION})."
+          # RELEASE=TRUE only for a stable build, which needs a stable tag (v6.1.0, no suffix). A beta
+          # build is RELEASE=FALSE and named after the frontend version (CARTA-v6.1.0-beta.1-arm64.dmg).
+          if [ "${BETA}" = "FALSE" ]; then
+            if ! [[ "${FRONTEND_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::A stable build needs the same stable tag (v*.*.*) for frontend and backend (frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION})."
               exit 1
             fi
-            if [ "${RELEASE}" != "FALSE" ] || [ "${BETA_RELEASE}" != "TRUE" ]; then
-              echo "::error::A beta tag (${FRONTEND_VERSION}) needs RELEASE=FALSE and BETA_RELEASE=TRUE."
-              exit 1
-            fi
+            REL=TRUE
+          else
+            REL=FALSE
           fi
+          # Written into the script as well: the build Mac runs the same copy.
+          for f in generate_default_dmg_config.sh dmg_config; do
+            R=${REL} B=${BETA} perl -i -pe 's/^RELEASE=.*/RELEASE=$ENV{R}/; s/^BETA_RELEASE=.*/BETA_RELEASE=$ENV{B}/' "${f}"
+          done
+          . ./dmg_config
           if [ "${BETA_RELEASE}" = "TRUE" ]; then APP=CARTA-beta; else APP=CARTA; fi
-          if [ "${RELEASE}" = "TRUE" ]; then KIND=release; else KIND=dev; fi
+          if [ "${RELEASE}" = "TRUE" ]; then KIND=stable; else KIND=beta; fi
           echo "### Building ${APP} (${KIND}): frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION}" | tee -a "${GITHUB_STEP_SUMMARY}"
           echo "=== dmg_config (runner) ==="
           grep -v '^PACKAGING_PATH=' dmg_config
@@ -271,7 +285,7 @@ jobs:
       - name: Check DMG
         id: check_dmg
         run: |
-          # RELEASE=FALSE (dev, beta tags): CARTA-<frontend>-arm64.dmg; RELEASE=TRUE (stable): CARTA-arm64.dmg
+          # RELEASE=FALSE (beta builds): CARTA-<frontend>-arm64.dmg; RELEASE=TRUE (stable): CARTA-arm64.dmg
           # "|| true": under bash -e a failed ls would end the step before the error below
           DMGS=$(ls pack/dist/*.dmg 2>/dev/null || true)
           if [ "$(printf '%s\n' "${DMGS}" | grep -c .)" != "1" ]; then
