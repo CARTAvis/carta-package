@@ -120,6 +120,24 @@ jobs:
             fi
           done
           . ./dmg_config
+          # RELEASE=TRUE is for a stable release only; a beta build always has RELEASE=FALSE.
+          if [ "${RELEASE}" = "TRUE" ] && [ "${BETA_RELEASE}" = "TRUE" ]; then
+            echo "::error::RELEASE=TRUE is only for a stable release (BETA_RELEASE=FALSE). Build a beta with RELEASE=FALSE."
+            exit 1
+          fi
+          # A beta tag (v*.*.*-beta.*) is a beta release: frontend and backend use the same tag, the
+          # app is CARTA-beta and the DMG is named after the tag (CARTA-v6.1.0-beta.1-arm64.dmg).
+          BETA_TAG='^v[0-9]+\.[0-9]+\.[0-9]+-beta\.'
+          if [[ "${FRONTEND_VERSION}" =~ ${BETA_TAG} || "${BACKEND_VERSION}" =~ ${BETA_TAG} ]]; then
+            if [ "${FRONTEND_VERSION}" != "${BACKEND_VERSION}" ]; then
+              echo "::error::For a beta tag, frontend and backend must use the same tag (frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION})."
+              exit 1
+            fi
+            if [ "${RELEASE}" != "FALSE" ] || [ "${BETA_RELEASE}" != "TRUE" ]; then
+              echo "::error::A beta tag (${FRONTEND_VERSION}) needs RELEASE=FALSE and BETA_RELEASE=TRUE."
+              exit 1
+            fi
+          fi
           if [ "${BETA_RELEASE}" = "TRUE" ]; then APP=CARTA-beta; else APP=CARTA; fi
           if [ "${RELEASE}" = "TRUE" ]; then KIND=release; else KIND=dev; fi
           echo "### Building ${APP} (${KIND}): frontend ${FRONTEND_VERSION}, backend ${BACKEND_VERSION}" | tee -a "${GITHUB_STEP_SUMMARY}"
@@ -251,8 +269,9 @@ jobs:
 
       # ── 7. Check the DMG ──────────────────────────────────────────────────
       - name: Check DMG
+        id: check_dmg
         run: |
-          # dev: CARTA-<frontend>-arm64.dmg, release: CARTA-arm64.dmg / CARTA-beta-arm64.dmg
+          # RELEASE=FALSE (dev, beta tags): CARTA-<frontend>-arm64.dmg; RELEASE=TRUE (stable): CARTA-arm64.dmg
           # "|| true": under bash -e a failed ls would end the step before the error below
           DMGS=$(ls pack/dist/*.dmg 2>/dev/null || true)
           if [ "$(printf '%s\n' "${DMGS}" | grep -c .)" != "1" ]; then
@@ -262,6 +281,7 @@ jobs:
           fi
           DMG=${DMGS}
           echo "DMG: ${DMG} ($(du -sh "${DMG}" | cut -f1))" | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "base=$(basename "${DMG}" .dmg)" >> "${GITHUB_OUTPUT}"
           # electron-builder notarizes and staples the app inside the DMG
           APP=$(ls -d pack/dist/mac-arm64/*.app 2>/dev/null | head -n 1 || true)
           if [ -z "${APP}" ]; then
@@ -273,13 +293,31 @@ jobs:
           xcrun stapler validate "${APP}"
           spctl --assess --type execute --verbose "${APP}"
 
+      # The DMG and the zip are uploaded as they are (archive: false), so they download as the
+      # .dmg and -mac.zip themselves instead of inside an artifact zip. archive: false takes one
+      # file and names the artifact after it.
       - name: Upload DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: carta-electron-arm64
+          path: macOS_electron/pack/dist/${{ steps.check_dmg.outputs.base }}.dmg
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v7
+        with:
+          path: macOS_electron/pack/dist/${{ steps.check_dmg.outputs.base }}-mac.zip
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
+
+      # update files for the GitHub release: blockmaps and latest-mac.yml / beta-mac.yml
+      - name: Upload update files
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.check_dmg.outputs.base }}-update-files
           path: |
-            macOS_electron/pack/dist/*.dmg
-            macOS_electron/pack/dist/*-mac.zip
             macOS_electron/pack/dist/*.blockmap
             macOS_electron/pack/dist/*.yml
           retention-days: 7
